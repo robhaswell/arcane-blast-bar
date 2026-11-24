@@ -346,3 +346,17 @@ T.test("EllesmereUI: the preview sits in the page header", function()
   _G.CreateFrame = realCreate
   _G.print = realPrint
 end)
+
+T.test("preview steps through 1 to 4 stacks over the window", function()
+  local env = boot({})
+  local seen = {}
+  for t = 0, 17.9, 0.5 do
+    local s, left = env.ns.PreviewState(1800 + t) -- 1800 is a multiple of 18
+    seen[s] = true
+    T.near(left, 18 - t, "time left")
+  end
+  for s = 1, 4 do T.eq(seen[s], true, "stack " .. s) end
+  T.eq((env.ns.PreviewState(1800 + 4.4)), 1, "first quarter: 1")
+  T.eq((env.ns.PreviewState(1800 + 13.6)), 4, "last quarter: 4")
+  _G.print = realPrint
+end)

@@ -29,10 +29,13 @@ local function previewOn()
   return next(previewOwners) ~= nil
 end
 
--- The preview loops a 3-stack window so every text and the fill are visible.
+-- The preview loops an 18 s window, stepping through 1 to 4 stacks (a quarter of the window
+-- each), so every stack count and colour, threshold included, shows in turn.
 local function previewState(t)
-  local left = Tracker.DURATION - (t % Tracker.DURATION)
-  return 3, left, Tracker.DURATION
+  local elapsed = t % Tracker.DURATION
+  local step = Tracker.DURATION / Tracker.MAX_STACKS
+  local stacks = math.min(Tracker.MAX_STACKS, 1 + math.floor(elapsed / step))
+  return stacks, Tracker.DURATION - elapsed, Tracker.DURATION
 end
 
 ns.PreviewState = previewState

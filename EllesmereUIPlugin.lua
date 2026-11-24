@@ -393,6 +393,11 @@ local function buildPage(_, parent, yOffset)
   y = row(W, parent, y,
     pipsOnly(slider("Distance From Bar", "pipOffset", -20, 40, 1, "The gap between the blocks and the bar.")),
     pipsOnly(slider("Block Height", "pipHeight", 1, 40, 1, "The thickness of each block.")))
+  y = row(W, parent, y,
+    onlyWhen(color("Color At Threshold", "pipThreshold", true),
+      function() local c = DB(); return c.pipStyle == "none" or not c.stackThresholdEnabled end,
+      "Turn on Stack Color (under Colors); the blocks change colour at its Stack Threshold."),
+    nil)
 
   y = header(W, parent, y, "TEXT")
   y = row(W, parent, y, color("Name Text Color", "nameText", true), slider("Name Text Size", "nameSize", 6, 32, 1))
@@ -403,7 +408,11 @@ local function buildPage(_, parent, yOffset)
 
   y = header(W, parent, y, "COLORS")
   y = row(W, parent, y, color("Fill Color", "fill", true), color("Background Color", "bg", true))
-  y = row(W, parent, y, toggle("Stack Color", "stackThresholdEnabled", "Change the fill colour at a stack count."),
+  y = row(W, parent, y,
+    { type = "toggle", text = "Stack Color",
+      tooltip = "Change the bar's fill colour, and the stack blocks' colour, at a stack count.",
+      getValue = function() return DB().stackThresholdEnabled end,
+      setValue = function(v) DB().stackThresholdEnabled = v and true or false; changed(); refreshPage() end },
     color("Stack Color At Threshold", "stackThreshold", true))
   y = row(W, parent, y, slider("Stack Threshold", "stackThreshold", 1, 4, 1),
     stacksOnly(color("Hash Line Color", "chargeHashLine", true)))

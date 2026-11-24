@@ -52,6 +52,8 @@ S.DEFAULTS = {
   pipColorMode = "custom",  -- custom or class
   pipR = 0.64, pipG = 0.25, pipB = 0.92, pipA = 1,
   pipEmptyR = 0.2, pipEmptyG = 0.2, pipEmptyB = 0.2, pipEmptyA = 1,
+  -- the blocks' own colour once the stacks reach the Stack Threshold (with Stack Color on)
+  pipThresholdR = 0.8, pipThresholdG = 0.1, pipThresholdB = 0.1, pipThresholdA = 1,
   pipBgR = 0.082, pipBgG = 0.082, pipBgB = 0.082, pipBgA = 1,
   -- visibility
   hideWhenInactive = true, onlyInCombat = false,
@@ -245,7 +247,7 @@ function S.BarValues(cfg, stacks, left, total, maxStacks)
   end
   local filled
   if atThreshold then
-    filled = { cfg.stackThresholdR, cfg.stackThresholdG, cfg.stackThresholdB, cfg.stackThresholdA }
+    filled = { cfg.pipThresholdR, cfg.pipThresholdG, cfg.pipThresholdB, cfg.pipThresholdA }
   elseif cfg.pipColorMode == "class" then
     filled = { S.classColor[1], S.classColor[2], S.classColor[3], 1 }
   else

@@ -143,5 +143,8 @@ T.test("BarValues: block colours", function()
   cfg.pipColorMode = "class"
   T.eq(S.BarValues(cfg, 1, 10, 18, 4).pips[1][1], S.classColor[1], "class colour")
   cfg.stackThresholdEnabled = true
-  T.eq(S.BarValues(cfg, 4, 10, 18, 4).pips[4][1], cfg.stackThresholdR, "threshold colour")
+  cfg.pipThresholdR = 0.5
+  T.eq(S.BarValues(cfg, 4, 10, 18, 4).pips[4][1], 0.5, "blocks use their own threshold colour")
+  T.eq(S.BarValues(cfg, 4, 10, 18, 4).r, cfg.stackThresholdR, "bar keeps its threshold colour")
+  T.eq(S.BarValues(cfg, 3, 10, 18, 4).pips[1][1], S.classColor[1], "below the threshold")
 end)
