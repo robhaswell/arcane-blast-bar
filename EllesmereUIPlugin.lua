@@ -164,7 +164,6 @@ local function headerBuilder()
   end
 end
 
-
 -- Options page --------------------------------------------------------------
 
 local POSITIONS = { none = "None", center = "Center", left = "Left", right = "Right", top = "Top", bottom = "Bottom" }
@@ -354,6 +353,17 @@ local function buildPage(_, parent, yOffset)
     stacksOnly(toggle("Smooth Bars", "smoothBars", "Ease the fill from one stack count to the next.")),
     stacksOnly(toggle("Charge Hash Lines", "chargeHashLines", "Dividers between the four stacks on the fill.")))
 
+  y = header(W, parent, y, "COLORS")
+  y = row(W, parent, y, color("Fill Color", "fill", true), color("Background Color", "bg", true))
+  y = row(W, parent, y,
+    { type = "toggle", text = "Stack Color",
+      tooltip = "Change the bar's fill colour, and the stack blocks' colour, at a stack count.",
+      getValue = function() return DB().stackThresholdEnabled end,
+      setValue = function(v) DB().stackThresholdEnabled = v and true or false; changed(); refreshPage() end },
+    color("Stack Color At Threshold", "stackThreshold", true))
+  y = row(W, parent, y, slider("Stack Threshold", "stackThreshold", 1, 4, 1),
+    stacksOnly(color("Hash Line Color", "chargeHashLine", true)))
+
   y = header(W, parent, y, "STACK BLOCKS")
   y = row(W, parent, y,
     { type = "dropdown", text = "Enable Stack Blocks", values = PIP_STYLES, order = PIP_STYLE_ORDER,
@@ -405,17 +415,6 @@ local function buildPage(_, parent, yOffset)
   y = row(W, parent, y, color("Stacks Text Color", "stacksText", true), slider("Stacks Text Size", "stacksSize", 6, 32, 1))
   y = row(W, parent, y, slider("Decimals Below (s)", "timerDecimalThreshold", 0, 18, 1,
     "The duration shows tenths of a second below this many seconds."), nil)
-
-  y = header(W, parent, y, "COLORS")
-  y = row(W, parent, y, color("Fill Color", "fill", true), color("Background Color", "bg", true))
-  y = row(W, parent, y,
-    { type = "toggle", text = "Stack Color",
-      tooltip = "Change the bar's fill colour, and the stack blocks' colour, at a stack count.",
-      getValue = function() return DB().stackThresholdEnabled end,
-      setValue = function(v) DB().stackThresholdEnabled = v and true or false; changed(); refreshPage() end },
-    color("Stack Color At Threshold", "stackThreshold", true))
-  y = row(W, parent, y, slider("Stack Threshold", "stackThreshold", 1, 4, 1),
-    stacksOnly(color("Hash Line Color", "chargeHashLine", true)))
 
   y = header(W, parent, y, "DISPLAY")
   y = row(W, parent, y, toggle("Hide When Inactive", "hideWhenInactive"), toggle("Only In Combat", "onlyInCombat"))
