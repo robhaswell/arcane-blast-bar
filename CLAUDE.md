@@ -20,9 +20,10 @@ integration: its look and options match EllesmereUI's Cooldown Manager tracking 
 
 From the user's combat logs (2026-11-24), recorded in goblin-mode's `docs/kb/mage-spells.md`: the stack aura is
 400573 (a harmful aura on yourself) for every stack and rank; each successful cast adds one stack in the same
-millisecond; cap 4; 18 s from the first stack, never extended; the game logs a refresh on the 3rd and 4th stack that
-a client bar on the aura restarts at full on every new stack (2nd included) because the client re-stamps the duration as the time left; verified on video 2026-11-24, where this addon drained smoothly in combat. Cast IDs: 400574, 1239696,
-1239697, 1239699, 1239700.
+millisecond; cap 4; 18 s from the first stack, never extended. A client bar on the aura restarts at full on every
+new stack (the 2nd included), because the client re-stamps the duration as the time left; that's why this addon uses
+a fixed 18 s total. Verified on video 2026-11-24, where this addon drained smoothly in combat. Cast IDs: 400574,
+1239696, 1239697, 1239699, 1239700.
 
 ## Layout
 
