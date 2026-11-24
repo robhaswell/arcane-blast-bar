@@ -23,6 +23,15 @@ local function now() return GetTime() end
 
 function ns.DB() return ArcaneBlastBarDB end
 ns.refreshHooks = {} -- run after every restyle (EllesmereUI anchor chain, options preview)
+ns.resetHooks = {}   -- run after a reset to defaults (rebuild an open options page)
+
+-- Back to the defaults: restyle, re-place, and let the options page rebuild.
+function ns.ResetAll()
+  ns.Settings.Reset(ArcaneBlastBarDB)
+  ns.Refresh()
+  ns.ApplyPosition()
+  for _, fn in ipairs(ns.resetHooks) do fn() end
+end
 function ns.IsMage() return isMage end
 
 local function previewOn()
@@ -257,9 +266,7 @@ SlashCmdList.ARCANEBLASTBAR = function(msg)
   elseif msg == "preview" then
     ns.SetPreview("slash", not previewOwners.slash)
   elseif msg == "reset" then
-    S.Reset(ArcaneBlastBarDB)
-    ns.Refresh()
-    ns.ApplyPosition()
+    ns.ResetAll()
     print("Arcane Blast Bar: settings reset.")
   elseif ns.OpenOptions and ns.OpenOptions() then
     -- opened EllesmereUI's options on our section

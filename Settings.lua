@@ -190,6 +190,10 @@ function S.PipLayout(cfg, n)
   if cfg.pipStyle == "none" or n < 1 then return nil end
   local vertical = cfg.verticalOrientation
   local length = vertical and cfg.height or cfg.width
+  -- The icon is a square cut out of one end; the blocks span the fill part only.
+  local iconSide = cfg.iconDisplay
+  local iconLen = vertical and cfg.width or cfg.height
+  if iconSide == "left" or iconSide == "right" then length = length - iconLen end
   local gap = math.max(0, cfg.pipSpacing or 0)
   local thick = math.max(1, cfg.pipHeight or 1)
   local block = cfg.pipSize or 0
@@ -201,19 +205,23 @@ function S.PipLayout(cfg, n)
   local off = cfg.pipOffset or 0
   local L = { blocks = {} }
   local before = cfg.pipPosition ~= "bottom" -- top, or left on a vertical bar
+  -- With an icon, centre the row on the fill part (the icon is a square at one end).
+  local shift = (iconSide == "left" or iconSide == "right") and iconLen / 2 or 0
+  if iconSide == "right" then shift = -shift end
   if vertical then
     L.w, L.h = thick, total
+    -- On a vertical bar "left" puts the icon at the top: the fill part sits lower.
     if before then
-      L.point, L.relPoint, L.x, L.y = "RIGHT", "LEFT", -off, 0
+      L.point, L.relPoint, L.x, L.y = "RIGHT", "LEFT", -off, -shift
     else
-      L.point, L.relPoint, L.x, L.y = "LEFT", "RIGHT", off, 0
+      L.point, L.relPoint, L.x, L.y = "LEFT", "RIGHT", off, -shift
     end
   else
     L.w, L.h = total, thick
     if before then
-      L.point, L.relPoint, L.x, L.y = "BOTTOM", "TOP", 0, off
+      L.point, L.relPoint, L.x, L.y = "BOTTOM", "TOP", shift, off
     else
-      L.point, L.relPoint, L.x, L.y = "TOP", "BOTTOM", 0, -off
+      L.point, L.relPoint, L.x, L.y = "TOP", "BOTTOM", shift, -off
     end
   end
   for i = 1, n do
@@ -228,6 +236,35 @@ function S.PipLayout(cfg, n)
     end
   end
   return L
+end
+
+-- Where a text is really drawn: "none" when its show flag is off, and no name on a vertical
+-- bar (as Bar.ApplyStyle draws them).
+function S.TextPositions(cfg)
+  local name = (cfg.verticalOrientation or cfg.showName == false) and "none" or cfg.namePosition
+  local timer = (cfg.showTimer == false) and "none" or cfg.timerPosition
+  return name, timer, cfg.stacksPosition
+end
+
+S.TEXT_ROOM = 14 -- room for a text drawn above or below the bar
+
+-- How far the bar's stack blocks and outside texts reach past each edge of the bar
+-- (left, right, top, bottom; never negative).
+function S.Extents(cfg, n)
+  local l, r, t, b = 0, 0, 0, 0
+  local L = S.PipLayout(cfg, n)
+  if L then
+    local reach = math.max(0, (cfg.pipOffset or 0) + (cfg.verticalOrientation and L.w or L.h))
+    if cfg.verticalOrientation then
+      if cfg.pipPosition == "bottom" then r = reach else l = reach end
+    else
+      if cfg.pipPosition == "bottom" then b = reach else t = reach end
+    end
+  end
+  local name, timer, stacks = S.TextPositions(cfg)
+  if name == "top" or timer == "top" or stacks == "top" then t = t + S.TEXT_ROOM end
+  if name == "bottom" or timer == "bottom" or stacks == "bottom" then b = b + S.TEXT_ROOM end
+  return l, r, t, b
 end
 
 -- What the bar shows for a state: fill range and value, fill colour, the three texts and

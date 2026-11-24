@@ -360,3 +360,52 @@ T.test("preview steps through 1 to 4 stacks over the window", function()
   T.eq((env.ns.PreviewState(1800 + 13.6)), 4, "last quarter: 4")
   _G.print = realPrint
 end)
+
+T.test("EllesmereUI: greyed-out options explain themselves in full", function()
+  local state = { rows = {}, buttons = {} }
+  boot({ eui = euiStub(state) })
+  state.spec.modules[1].buildPage("Bar", newObject("frame"), -6)
+  local n = 0
+  for _, r in ipairs(state.rows) do
+    for i = 1, 2 do
+      local c = r[i]
+      if c and c.disabled then
+        n = n + 1
+        T.eq(c.rawTooltip, true, "raw tooltip: " .. tostring(c.text))
+        T.eq(c.disabledTooltip:match("^Only used when ") ~= nil, true, "reads as a sentence: " .. tostring(c.text))
+      end
+    end
+  end
+  T.eq(n >= 10, true, "disabled options: " .. n)
+  _G.print = realPrint
+end)
+
+T.test("EllesmereUI: resets rebuild the page; a hidden preview catches up when shown", function()
+  local state = { rows = {}, buttons = {} }
+  local created = {}
+  local env = boot({ eui = euiStub(state) })
+  local realCreate = CreateFrame
+  _G.CreateFrame = function(kind, name, parent)
+    local o = realCreate(kind, name, parent)
+    created[#created + 1] = o
+    return o
+  end
+  local resized
+  EllesmereUI.UpdateContentHeaderHeight = function(_, h) resized = h end
+  state.spec.modules[1].buildPage("Bar", newObject("frame"), -6)
+  local before = state.refreshed or 0
+  SlashCmdList.ARCANEBLASTBAR("reset")
+  T.eq((state.refreshed or 0) > before, true, "/abb reset rebuilt the page")
+  local holder
+  for _, o in ipairs(created) do if o.scripts.OnUpdate then holder = o end end
+  -- The page is cached away (the preview hides) and a setting changes meanwhile.
+  holder:Hide()
+  resized = nil
+  ArcaneBlastBarDB.height = 50
+  env.ns.Refresh()
+  T.eq(resized, nil, "hidden: not laid out")
+  holder:Show()
+  T.eq(resized, 50 + 8 + 32, "shown again: laid out and the header resized")
+  _G.CreateFrame = realCreate
+  _G.print = realPrint
+end)

@@ -243,13 +243,16 @@ function Bar.ApplyStyle(cfg, maxStacks, fr)
   fr.nameText:SetTextColor(cfg.nameTextR, cfg.nameTextG, cfg.nameTextB, cfg.nameTextA)
   fr.timerText:SetTextColor(cfg.timerTextR, cfg.timerTextG, cfg.timerTextB, cfg.timerTextA)
   fr.stacksText:SetTextColor(cfg.stacksTextR, cfg.stacksTextG, cfg.stacksTextB, cfg.stacksTextA)
-  local namePos = (vertical or cfg.showName == false) and "none" or cfg.namePosition
-  local timerPos = (cfg.showTimer == false) and "none" or cfg.timerPosition
+  local namePos, timerPos, stacksPos = ns.Settings.TextPositions(cfg)
   placeText(fr.nameText, fr.bar, namePos, cfg.nameX, cfg.nameY)
   placeText(fr.timerText, fr.bar, timerPos, cfg.timerX, cfg.timerY)
-  placeText(fr.stacksText, fr.bar, cfg.stacksPosition, cfg.stacksX, cfg.stacksY)
+  placeText(fr.stacksText, fr.bar, stacksPos, cfg.stacksX, cfg.stacksY)
 
   layoutPips(fr, cfg, maxStacks)
+
+  -- Keep the blocks and outside texts on screen too when the bar is clamped to it.
+  local l, r, t, b = ns.Settings.Extents(cfg, maxStacks)
+  fr:SetClampRectInsets(-l, r, t, -b)
 
   fr._lastMax, fr._lastStacks, fr._lastName = nil, nil, nil
 end

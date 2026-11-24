@@ -148,3 +148,32 @@ T.test("BarValues: block colours", function()
   T.eq(S.BarValues(cfg, 4, 10, 18, 4).r, cfg.stackThresholdR, "bar keeps its threshold colour")
   T.eq(S.BarValues(cfg, 3, 10, 18, 4).pips[1][1], S.classColor[1], "below the threshold")
 end)
+
+T.test("PipLayout: with an icon the blocks span and centre on the fill part", function()
+  local cfg = S.InitDB({ iconDisplay = "left" }) -- 270 x 24, icon 24 on the left
+  local L = S.PipLayout(cfg, 4)
+  T.eq(L.w, 246, "row spans the fill part (246 = 4 x 60 + 3 x 2)")
+  T.eq(L.x, 12, "shifted right by half the icon")
+  cfg.iconDisplay = "right"
+  T.eq(S.PipLayout(cfg, 4).x, -12, "shifted left")
+  cfg.verticalOrientation, cfg.width, cfg.height, cfg.iconDisplay = true, 24, 200, "left"
+  T.eq(S.PipLayout(cfg, 4).y, -12, "vertical: icon on top, row lower")
+end)
+
+T.test("Extents: blocks, texts that are drawn, never negative", function()
+  local cfg = S.InitDB({})
+  local l, r, t, b = S.Extents(cfg, 4)
+  T.eq(t, 8, "blocks above: 6 + 2"); T.eq(b, 0, "nothing below"); T.eq(l + r, 0, "no sides")
+  cfg.pipOffset = -20
+  l, r, t, b = S.Extents(cfg, 4)
+  T.eq(t, 0, "overlapping blocks reach nothing")
+  cfg.pipStyle, cfg.timerPosition, cfg.showTimer = "none", "bottom", false
+  l, r, t, b = S.Extents(cfg, 4)
+  T.eq(b, 0, "hidden timer takes no room")
+  cfg.verticalOrientation, cfg.namePosition = true, "top"
+  l, r, t, b = S.Extents(cfg, 4)
+  T.eq(t, 0, "no name on a vertical bar")
+  cfg.stacksPosition = "top"
+  l, r, t, b = S.Extents(cfg, 4)
+  T.eq(t, S.TEXT_ROOM, "stacks above take room")
+end)

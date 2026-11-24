@@ -1,0 +1,5 @@
+package-as: ArcaneBlastBar
+
+ignore:
+  - tests
+  - CLAUDE.md

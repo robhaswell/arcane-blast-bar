@@ -82,39 +82,22 @@ local function registerUnlock()
 end
 
 -- Preview -------------------------------------------------------------------
--- A live copy of the bar at 3 stacks with its timer running, in the page header above the
--- options (the plugin API's slot for previews, as on the Unit Frames page). EllesmereUI
--- detaches the header's children when the page or the panel goes away; the holder is
--- re-attached on each build, and its OnUpdate only runs while it is visible.
+-- A live copy of the bar in the page header above the options (the plugin API's slot for
+-- previews, as on the Unit Frames page), cycling through 1 to 4 stacks with the timer
+-- running. EllesmereUI detaches the header's children when the page or the panel goes away;
+-- the holder is re-attached on each build, and its OnUpdate only runs while it is visible.
 
-local PAD = 16          -- space above and below the preview
-local TEXT_ROOM = 14    -- room for a text drawn above or below the bar
+local PAD = 16           -- space above and below the preview
+local REDRAW = 0.033     -- seconds between redraws (about 30 a second)
 local holder, previewBar
-
-local function previewExtents(cfg)
-  -- The bar plus its stack blocks and outside texts: how far they reach past each edge.
-  local L = S.PipLayout(cfg, ns.Tracker.MAX_STACKS)
-  local l, r, t, b = 0, 0, 0, 0
-  if L then
-    local reach = (cfg.pipOffset or 0) + (cfg.verticalOrientation and L.w or L.h)
-    if cfg.verticalOrientation then
-      if cfg.pipPosition == "bottom" then r = reach else l = reach end
-    else
-      if cfg.pipPosition == "bottom" then b = reach else t = reach end
-    end
-  end
-  local function outside(pos)
-    return cfg.namePosition == pos or cfg.timerPosition == pos or cfg.stacksPosition == pos
-  end
-  if outside("top") then t = t + TEXT_ROOM end
-  if outside("bottom") then b = b + TEXT_ROOM end
-  return l, r, t, b
-end
+local stale = false      -- settings changed while the preview was hidden
+local building = false   -- inside the header builder (it reports the height itself)
+local sinceDraw = 0
 
 -- Header height for the current settings.
 local function previewHeight()
   local cfg = DB()
-  local _, _, t, b = previewExtents(cfg)
+  local _, _, t, b = S.Extents(cfg, ns.Tracker.MAX_STACKS)
   return math.floor(cfg.height + t + b + PAD * 2 + 0.5)
 end
 
@@ -130,23 +113,38 @@ local function layoutPreview()
   -- ApplyStyle gives the bar its own Bar Strata; in the panel it must draw on the panel's.
   previewBar:SetFrameStrata(holder:GetFrameStrata())
   previewBar:SetFrameLevel(holder:GetFrameLevel() + 2)
-  local l, r, t = previewExtents(cfg)
+  local l, r, t = S.Extents(cfg, ns.Tracker.MAX_STACKS)
   previewBar:ClearAllPoints()
   previewBar:SetPoint("TOP", holder, "TOP", (l - r) / 2, -(PAD + t))
   previewBar:Show()
+  stale = false
   drawPreview()
+end
+
+-- Lays the preview out again and resizes the header to fit.
+local function relayout()
+  layoutPreview()
+  if not building and EUI.UpdateContentHeaderHeight then
+    EUI:UpdateContentHeaderHeight(previewHeight())
+  end
 end
 
 local function buildHolder()
   if holder then return end
   holder = CreateFrame("Frame")
   previewBar = Bar.New(nil, holder)
-  holder:SetScript("OnUpdate", drawPreview)
+  holder:SetScript("OnUpdate", function(_, elapsed)
+    sinceDraw = sinceDraw + elapsed
+    if sinceDraw < REDRAW then return end
+    sinceDraw = 0
+    drawPreview()
+  end)
+  -- Shown again from EllesmereUI's page cache: catch up on changes made meanwhile.
+  holder:SetScript("OnShow", function()
+    if stale then relayout() end
+  end)
   table.insert(ns.refreshHooks, function()
-    if not holder:IsVisible() then return end
-    layoutPreview()
-    -- A size change can change the header's height.
-    if EUI.UpdateContentHeaderHeight then EUI:UpdateContentHeaderHeight(previewHeight()) end
+    if holder:IsVisible() then relayout() else stale = true end
   end)
 end
 
@@ -158,8 +156,10 @@ local function headerBuilder()
     holder:ClearAllPoints()
     holder:SetAllPoints(header)
     holder:SetFrameLevel(header:GetFrameLevel() + 1)
+    building = true
     holder:Show()
     layoutPreview()
+    building = false
     return previewHeight()
   end
 end
@@ -283,15 +283,18 @@ end
 local function onlyWhen(cfg, isOff, why)
   cfg.disabled = isOff
   cfg.disabledTooltip = why
+  cfg.rawTooltip = true -- our own sentence, not EllesmereUI's "This option requires ..." wrapper
   return cfg
 end
 
 local function stacksOnly(cfg)
-  return onlyWhen(cfg, function() return not DB().stackBasedBar end, "Only with Fill Shows: Stacks.")
+  return onlyWhen(cfg, function() return not DB().stackBasedBar end,
+    "Only used when Fill Shows is set to Stacks.")
 end
 
 local function pipsOnly(cfg)
-  return onlyWhen(cfg, function() return DB().pipStyle == "none" end, "Stack Blocks are off.")
+  return onlyWhen(cfg, function() return DB().pipStyle == "none" end,
+    "Only used when Enable Stack Blocks is set to Modern.")
 end
 
 local function row(W, parent, y, left, right)
@@ -406,7 +409,7 @@ local function buildPage(_, parent, yOffset)
   y = row(W, parent, y,
     onlyWhen(color("Color At Threshold", "pipThreshold", true),
       function() local c = DB(); return c.pipStyle == "none" or not c.stackThresholdEnabled end,
-      "Turn on Stack Color (under Colors); the blocks change colour at its Stack Threshold."),
+      "Only used when Stack Color (under Colors) is on: the blocks change to this colour at its Stack Threshold."),
     nil)
 
   y = header(W, parent, y, "TEXT")
@@ -438,17 +441,13 @@ local function registerPlugin()
         pages = { "Bar" },
         buildPage = buildPage,
         getHeaderBuilder = headerBuilder,
-
-        onReset = function()
-          S.Reset(DB())
-          changed()
-          ns.ApplyPosition()
-          refreshPage()
-        end,
+        onReset = function() ns.ResetAll() end,
       },
     },
   })
   ns.OpenOptions = function() return EUI.OpenPlugin and EUI.OpenPlugin(ADDON) or false end
+  -- A reset (footer button or /abb reset) also rebuilds an open options page.
+  table.insert(ns.resetHooks, refreshPage)
 end
 
 -- Runs at PLAYER_LOGIN, before the first style is applied (Core.lua).

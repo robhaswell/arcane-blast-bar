@@ -17,7 +17,7 @@ EllesmereUI is optional. With it installed, Arcane Blast Bar:
 
 - adds its own section to the EllesmereUI options with the same options as the Cooldown Manager's **Tracking
   Bars** (size, texture, text positions and colours, strata, reverse fill, smooth bars, icon, visibility), the
-  Unit Frames **class resource** options for the stack blocks, and a live **preview** beside the options;
+  Unit Frames **class resource** options for the stack blocks, and a live **preview** above the options;
 - can **copy the look of a Tracking Bar preset, or of one of your Tracking Bars** (Copy Style From, then Apply to
   Bar). It only reads EllesmereUI's data and never changes it;
 - uses the Tracking Bars' font and EllesmereUI's bar textures;
