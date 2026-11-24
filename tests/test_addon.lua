@@ -258,7 +258,6 @@ T.test("EllesmereUI: every option reads and writes without errors", function()
   T.eq(n >= 40, true, "options found: " .. n)
   T.eq(disabled >= 10, true, "options that grey out: " .. disabled)
   T.eq(ArcaneBlastBarDB.nameTextR, 0.1, "colour written")
-  state.spec.modules[1].onModuleLeave()
   state.spec.modules[1].onReset()
   T.eq(ArcaneBlastBarDB.height, 24, "reset")
   _G.print = realPrint
@@ -314,7 +313,7 @@ T.test("stacks fill: a new window snaps to 1 instead of easing from the old coun
   _G.print = realPrint
 end)
 
-T.test("EllesmereUI: the preview box follows the page header", function()
+T.test("EllesmereUI: the preview sits in the page header", function()
   local state = { rows = {}, buttons = {} }
   local created = {}
   local env = boot({ eui = euiStub(state) })
@@ -324,26 +323,26 @@ T.test("EllesmereUI: the preview box follows the page header", function()
     created[#created + 1] = o
     return o
   end
-  -- Opening the page sets the header from the page builder, which shows the preview.
+  local resized
+  EllesmereUI.UpdateContentHeaderHeight = function(_, h) resized = h end
+  -- Opening the page sets the header from the page builder, with the preview in it.
   state.spec.modules[1].buildPage("Bar", newObject("frame"), -6)
-  T.eq(state.headerH, 0, "no header height")
-  -- the popout is the frame that runs the preview; it shows while the marker does
-  local popout
-  for _, o in ipairs(created) do if o.scripts.OnUpdate then popout = o end end
-  T.eq(popout ~= nil and popout.shown, true, "preview shown")
-  -- EllesmereUI hides the header's children when the page goes: the preview goes too.
-  for _, o in ipairs(created) do if o.parent == state.header then o:Hide() end end
-  T.eq(popout.shown, false, "hidden with the header")
-  -- Its other route in (getHeaderBuilder) shows it again.
-  local header = newObject("frame"); header.shown = true
-  T.eq(state.spec.modules[1].getHeaderBuilder("Bar")(header), 0, "builder height")
-  T.eq(popout.shown, true, "shown again")
+  T.eq(state.headerH, 24 + 6 + 2 + 32, "header height: bar, blocks above it, padding")
+  local holder
+  for _, o in ipairs(created) do if o.scripts.OnUpdate then holder = o end end
+  T.eq(holder ~= nil and holder.shown, true, "preview shown")
+  T.eq(holder.parent, state.header, "in the header")
+  holder.scripts.OnUpdate(holder, 0.016)
   T.eq(env.ns.Bar.frame.shown, false, "the real bar stays hidden")
-  popout.scripts.OnUpdate(popout, 0.016)
-  ArcaneBlastBarDB.width = 300
-  env.ns.Refresh() -- restyles the preview too
-  state.spec.modules[1].onModuleLeave()
-  T.eq(popout.shown, false, "hidden on leaving")
+  -- A setting change restyles the preview and resizes the header.
+  ArcaneBlastBarDB.height = 40
+  env.ns.Refresh()
+  T.eq(resized, 40 + 6 + 2 + 32, "header resized")
+  -- Its other route in (getHeaderBuilder) re-attaches the same preview.
+  local header = newObject("frame"); header.shown = true
+  ArcaneBlastBarDB.pipStyle = "none"
+  T.eq(state.spec.modules[1].getHeaderBuilder("Bar")(header), 40 + 32, "no blocks: bar and padding")
+  T.eq(holder.parent, header, "re-attached")
   _G.CreateFrame = realCreate
   _G.print = realPrint
 end)

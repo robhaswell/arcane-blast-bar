@@ -82,16 +82,17 @@ local function registerUnlock()
 end
 
 -- Preview -------------------------------------------------------------------
--- Like the Tracking Bars page: a "Preview" box docked to the left of the options, showing
--- a copy of the bar at 3 stacks with its timer running. It follows a marker frame placed in
--- our page header (the plugin API's slot for previews): EllesmereUI hides the header's
--- children when the page or the panel goes away, and the box goes with them.
+-- A live copy of the bar at 3 stacks with its timer running, in the page header above the
+-- options (the plugin API's slot for previews, as on the Unit Frames page). EllesmereUI
+-- detaches the header's children when the page or the panel goes away; the holder is
+-- re-attached on each build, and its OnUpdate only runs while it is visible.
 
-local PAD, TITLE_H = 14, 26
-local popout, previewBar, marker
+local PAD = 16          -- space above and below the preview
+local TEXT_ROOM = 14    -- room for a text drawn above or below the bar
+local holder, previewBar
 
 local function previewExtents(cfg)
-  -- The bar plus its stack blocks: how far they reach past each edge of the bar.
+  -- The bar plus its stack blocks and outside texts: how far they reach past each edge.
   local L = S.PipLayout(cfg, ns.Tracker.MAX_STACKS)
   local l, r, t, b = 0, 0, 0, 0
   if L then
@@ -102,23 +103,19 @@ local function previewExtents(cfg)
       if cfg.pipPosition == "bottom" then b = reach else t = reach end
     end
   end
+  local function outside(pos)
+    return cfg.namePosition == pos or cfg.timerPosition == pos or cfg.stacksPosition == pos
+  end
+  if outside("top") then t = t + TEXT_ROOM end
+  if outside("bottom") then b = b + TEXT_ROOM end
   return l, r, t, b
 end
 
-local function layoutPreview()
-  if not popout then return end
+-- Header height for the current settings.
+local function previewHeight()
   local cfg = DB()
-  Bar.ApplyStyle(cfg, ns.Tracker.MAX_STACKS, previewBar)
-  local l, r, t, b = previewExtents(cfg)
-  local w = cfg.width + l + r + PAD * 2
-  local h = cfg.height + t + b + PAD * 2 + TITLE_H
-  -- Room for texts drawn above or below the bar.
-  if cfg.namePosition == "top" or cfg.timerPosition == "top" or cfg.stacksPosition == "top" then h = h + 14; t = t + 14 end
-  if cfg.namePosition == "bottom" or cfg.timerPosition == "bottom" or cfg.stacksPosition == "bottom" then h = h + 14 end
-  popout:SetSize(math.max(w, 160), h)
-  previewBar:ClearAllPoints()
-  previewBar:SetPoint("TOP", popout, "TOP", (l - r) / 2, -(TITLE_H + PAD + t))
-  previewBar:Show()
+  local _, _, t, b = previewExtents(cfg)
+  return math.floor(cfg.height + t + b + PAD * 2 + 0.5)
 end
 
 local function drawPreview()
@@ -127,59 +124,46 @@ local function drawPreview()
   Bar.Draw(cfg, S.BarValues(cfg, stacks, left, total, ns.Tracker.MAX_STACKS), stacks, ns.DefaultName(), previewBar)
 end
 
-local function buildPopout()
-  if popout then return end
-  popout = CreateFrame("Frame", nil, UIParent)
-  popout:SetFrameStrata("FULLSCREEN_DIALOG")
-  popout:SetFrameLevel(10)
-  popout:SetClampedToScreen(true)
-  popout:Hide()
-  local bg = popout:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(0, 0, 0, 0.9)
-  local title = popout:CreateFontString(nil, "OVERLAY")
-  ns.Media.Font(title, 13)
-  title:SetPoint("TOP", popout, "TOP", 0, -7)
-  title:SetTextColor(1, 1, 1, 0.9)
-  title:SetText(EUI.L and EUI.L("Preview") or "Preview")
-  previewBar = Bar.New(nil, popout)
-  popout:SetScript("OnUpdate", drawPreview)
-  table.insert(ns.refreshHooks, function()
-    if popout:IsShown() then layoutPreview() end
-  end)
-end
-
-local function showPopout(anchor)
-  buildPopout()
-  layoutPreview()
-  popout:ClearAllPoints()
-  -- Right edge on the options' left edge, a little below the top of the page.
-  popout:SetPoint("TOPRIGHT", anchor, "BOTTOMLEFT", 0, -160)
-  popout:Show()
+local function layoutPreview()
+  local cfg = DB()
+  Bar.ApplyStyle(cfg, ns.Tracker.MAX_STACKS, previewBar)
+  -- ApplyStyle gives the bar its own Bar Strata; in the panel it must draw on the panel's.
+  previewBar:SetFrameStrata(holder:GetFrameStrata())
+  previewBar:SetFrameLevel(holder:GetFrameLevel() + 2)
+  local l, r, t = previewExtents(cfg)
+  previewBar:ClearAllPoints()
+  previewBar:SetPoint("TOP", holder, "TOP", (l - r) / 2, -(PAD + t))
+  previewBar:Show()
   drawPreview()
 end
 
-local function hidePopout()
-  if popout then popout:Hide() end
+local function buildHolder()
+  if holder then return end
+  holder = CreateFrame("Frame")
+  previewBar = Bar.New(nil, holder)
+  holder:SetScript("OnUpdate", drawPreview)
+  table.insert(ns.refreshHooks, function()
+    if not holder:IsVisible() then return end
+    layoutPreview()
+    -- A size change can change the header's height.
+    if EUI.UpdateContentHeaderHeight then EUI:UpdateContentHeaderHeight(previewHeight()) end
+  end)
 end
 
 local function headerBuilder()
   return function(header)
     if EUI.IsSearchPrebuild and EUI.IsSearchPrebuild() then return 0 end
-    if not marker then
-      marker = CreateFrame("Frame")
-      marker:SetSize(1, 1)
-      marker:SetScript("OnShow", function(self) showPopout(self:GetParent() or UIParent) end)
-      marker:SetScript("OnHide", hidePopout)
-    end
-    marker:SetParent(header)
-    marker:ClearAllPoints()
-    marker:SetPoint("TOPLEFT", header, "TOPLEFT")
-    marker:Hide()
-    marker:Show() -- fires OnShow (and so the preview) when the header is visible
-    return 0
+    buildHolder()
+    holder:SetParent(header)
+    holder:ClearAllPoints()
+    holder:SetAllPoints(header)
+    holder:SetFrameLevel(header:GetFrameLevel() + 1)
+    holder:Show()
+    layoutPreview()
+    return previewHeight()
   end
 end
+
 
 -- Options page --------------------------------------------------------------
 
@@ -326,7 +310,7 @@ local function buildPage(_, parent, yOffset)
   local y = yOffset
   local vertical = DB().verticalOrientation
 
-  -- The preview box. EllesmereUI's own pages set their header from the page builder, as
+  -- The preview, in the page header. EllesmereUI's own pages set their header from the page builder, as
   -- here; getHeaderBuilder (below) only serves its other routes into a page, e.g. search.
   if not (EUI.IsSearchPrebuild and EUI.IsSearchPrebuild()) and EUI.SetContentHeader then
     EUI:SetContentHeader(headerBuilder())
@@ -446,7 +430,7 @@ local function registerPlugin()
         pages = { "Bar" },
         buildPage = buildPage,
         getHeaderBuilder = headerBuilder,
-        onModuleLeave = hidePopout,
+
         onReset = function()
           S.Reset(DB())
           changed()
