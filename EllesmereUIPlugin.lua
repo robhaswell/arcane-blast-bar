@@ -326,6 +326,12 @@ local function buildPage(_, parent, yOffset)
   local y = yOffset
   local vertical = DB().verticalOrientation
 
+  -- The preview box. EllesmereUI's own pages set their header from the page builder, as
+  -- here; getHeaderBuilder (below) only serves its other routes into a page, e.g. search.
+  if not (EUI.IsSearchPrebuild and EUI.IsSearchPrebuild()) and EUI.SetContentHeader then
+    EUI:SetContentHeader(headerBuilder())
+  end
+
   y = header(W, parent, y, "PRESET STYLE")
   local srcValues, srcOrder = sourceChoices()
   if #srcOrder == 0 then

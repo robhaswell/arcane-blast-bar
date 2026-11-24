@@ -193,6 +193,12 @@ local function euiStub(state)
   }
   function E:RegisterUnlockElements(elems, folder) state.unlock, state.folder = elems, folder end
   function E:RegisterUnlockModeListener(_, fn) state.unlockListener = fn end
+  -- Like the panel: a shown header frame, built by the page's builder.
+  function E:SetContentHeader(fn)
+    local hdr = newObject("frame")
+    hdr.shown = true
+    state.header, state.headerH = hdr, fn(hdr, 600)
+  end
   return E
 end
 
@@ -318,13 +324,20 @@ T.test("EllesmereUI: the preview box follows the page header", function()
     created[#created + 1] = o
     return o
   end
-  local header = newObject("frame"); header.shown = true
-  local h = state.spec.modules[1].getHeaderBuilder("Bar")(header)
-  T.eq(h, 0, "no header height")
+  -- Opening the page sets the header from the page builder, which shows the preview.
+  state.spec.modules[1].buildPage("Bar", newObject("frame"), -6)
+  T.eq(state.headerH, 0, "no header height")
   -- the popout is the frame that runs the preview; it shows while the marker does
   local popout
   for _, o in ipairs(created) do if o.scripts.OnUpdate then popout = o end end
-  T.eq(popout.shown, true, "preview shown")
+  T.eq(popout ~= nil and popout.shown, true, "preview shown")
+  -- EllesmereUI hides the header's children when the page goes: the preview goes too.
+  for _, o in ipairs(created) do if o.parent == state.header then o:Hide() end end
+  T.eq(popout.shown, false, "hidden with the header")
+  -- Its other route in (getHeaderBuilder) shows it again.
+  local header = newObject("frame"); header.shown = true
+  T.eq(state.spec.modules[1].getHeaderBuilder("Bar")(header), 0, "builder height")
+  T.eq(popout.shown, true, "shown again")
   T.eq(env.ns.Bar.frame.shown, false, "the real bar stays hidden")
   popout.scripts.OnUpdate(popout, 0.016)
   ArcaneBlastBarDB.width = 300
