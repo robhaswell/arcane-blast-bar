@@ -1,0 +1,193 @@
+-- Arcane Blast Bar: settings, defaults, style import and display maths. Pure Lua, unit-tested.
+--
+-- Setting names follow EllesmereUI's Tracking Bar keys where one exists, so a Tracking Bar
+-- preset (or a Tracking Bar's own style) can be copied across key for key. Nothing here
+-- writes to EllesmereUI's data: presets are read, copied into our own settings, and that's all.
+
+local _, ns = ...
+ns = ns or {}
+
+local S = {}
+
+S.DEFAULTS = {
+  enabled = true,
+  -- layout
+  width = 270, height = 24,
+  verticalOrientation = false, reverseFill = false,
+  texture = "none", strata = "MEDIUM",
+  smoothBars = true,
+  -- what the fill shows: false = time left of the 18 s window, true = stacks out of 4
+  stackBasedBar = false,
+  -- dividers between the stack segments (stack mode)
+  chargeHashLines = true, chargeHashLineWidth = 2,
+  chargeHashLineR = 0, chargeHashLineG = 0, chargeHashLineB = 0, chargeHashLineA = 1,
+  -- colours (Arcane purple)
+  fillR = 0.64, fillG = 0.25, fillB = 0.92, fillA = 1,
+  bgR = 0, bgG = 0, bgB = 0, bgA = 0.4,
+  opacity = 1,
+  -- fill colour once the stacks reach a count
+  stackThresholdEnabled = false, stackThreshold = 4,
+  stackThresholdR = 0.8, stackThresholdG = 0.1, stackThresholdB = 0.1, stackThresholdA = 1,
+  -- texts: positions are none, center, left, right, top, bottom
+  showName = true, namePosition = "left", nameSize = 11, nameX = 0, nameY = 0,
+  nameTextR = 1, nameTextG = 1, nameTextB = 1, nameTextA = 0.9,
+  customName = nil,
+  showTimer = true, timerPosition = "right", timerSize = 11, timerX = 0, timerY = 0,
+  timerTextR = 1, timerTextG = 1, timerTextB = 1, timerTextA = 0.9,
+  timerDecimalThreshold = 10,
+  stacksPosition = "center", stacksSize = 11, stacksX = 0, stacksY = 0,
+  stacksTextR = 1, stacksTextG = 1, stacksTextB = 1, stacksTextA = 0.9,
+  -- icon: none, left, right; a square cut out of the bar's width
+  iconDisplay = "none",
+  showSpark = true,
+  -- border
+  borderSize = 0, borderR = 0, borderG = 0, borderB = 0, borderA = 1,
+  -- visibility
+  hideWhenInactive = true, onlyInCombat = false,
+  -- position (when not anchored through EllesmereUI's Unlock Mode)
+  point = "CENTER", relPoint = "CENTER", x = 0, y = -180,
+}
+
+-- Keys copied from an EllesmereUI Tracking Bar preset or bar ("Apply to Bar"). Identity,
+-- position and our own mode choices (stackBasedBar, stack threshold) are not style.
+S.STYLE_KEYS = {
+  "width", "height", "verticalOrientation", "reverseFill", "texture", "strata",
+  "fillR", "fillG", "fillB", "fillA", "bgR", "bgG", "bgB", "bgA", "opacity",
+  "showName", "namePosition", "nameSize", "nameX", "nameY",
+  "nameTextR", "nameTextG", "nameTextB", "nameTextA",
+  "showTimer", "timerPosition", "timerSize", "timerX", "timerY",
+  "timerTextR", "timerTextG", "timerTextB", "timerTextA",
+  "stacksPosition", "stacksSize", "stacksX", "stacksY",
+  "stacksTextR", "stacksTextG", "stacksTextB", "stacksTextA",
+  "iconDisplay", "showSpark",
+  "chargeHashLineWidth", "chargeHashLineR", "chargeHashLineG", "chargeHashLineB", "chargeHashLineA",
+  "borderSize", "borderR", "borderG", "borderB",
+}
+
+-- Fills missing keys with defaults. Returns the table.
+function S.InitDB(db)
+  db = type(db) == "table" and db or {}
+  for k, v in pairs(S.DEFAULTS) do
+    if db[k] == nil then db[k] = v end
+  end
+  return db
+end
+
+function S.Reset(db)
+  for k in pairs(db) do db[k] = nil end
+  return S.InitDB(db)
+end
+
+-- Copies the style keys a source has (and only values of the same type) into cfg.
+-- Returns how many were copied.
+function S.ImportStyle(cfg, style)
+  if type(style) ~= "table" then return 0 end
+  local n = 0
+  for _, k in ipairs(S.STYLE_KEYS) do
+    local v = style[k]
+    if v ~= nil and (S.DEFAULTS[k] == nil or type(v) == type(S.DEFAULTS[k])) then
+      cfg[k] = v
+      n = n + 1
+    end
+  end
+  -- EllesmereUI keeps text positions with a show flag; an older bar may have only the flag.
+  if style.timerPosition == nil and style.showTimer == false then cfg.timerPosition = "none" end
+  if style.namePosition == nil and style.showName == false then cfg.namePosition = "none" end
+  return n
+end
+
+local function sortedKeys(t)
+  local keys = {}
+  for k in pairs(t) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  return keys
+end
+
+-- Style sources in EllesmereUI's saved data (the global EllesmereUIDB), read only:
+-- the Tracking Bar presets of the active profile, then every Tracking Bar of that profile.
+-- Returns a list of { key, label, style }.
+function S.ListStyleSources(euiDB)
+  local out = {}
+  if type(euiDB) ~= "table" then return out end
+  local profileName = type(euiDB.activeProfile) == "string" and euiDB.activeProfile or "Default"
+
+  local profiles = type(euiDB.profiles) == "table" and euiDB.profiles or nil
+  local profile = profiles and profiles[profileName]
+  local addons = type(profile) == "table" and type(profile.addons) == "table" and profile.addons or nil
+  local cdm = addons and addons.EllesmereUICooldownManager
+  local presets = type(cdm) == "table" and cdm.tbbStylePresets or nil
+  if type(presets) == "table" then
+    for i, p in ipairs(presets) do
+      if type(p) == "table" and type(p.name) == "string" and type(p.style) == "table" then
+        out[#out + 1] = { key = "preset:" .. i, label = "Preset: " .. p.name, style = p.style }
+      end
+    end
+  end
+
+  local sa = type(euiDB.spellAssignments) == "table" and euiDB.spellAssignments or nil
+  local saProfiles = sa and type(sa.profiles) == "table" and sa.profiles or nil
+  local saProfile = saProfiles and saProfiles[profileName]
+  local specs = type(saProfile) == "table" and type(saProfile.specProfiles) == "table" and saProfile.specProfiles or nil
+  if specs then
+    local seen = {}
+    for _, specKey in ipairs(sortedKeys(specs)) do
+      local spec = specs[specKey]
+      local tbb = type(spec) == "table" and spec.trackedBuffBars or nil
+      local bars = type(tbb) == "table" and tbb.bars or nil
+      if type(bars) == "table" then
+        for i, bar in ipairs(bars) do
+          if type(bar) == "table" then
+            local name = (type(bar.customName) == "string" and bar.customName ~= "" and bar.customName)
+              or (type(bar.name) == "string" and bar.name) or ("Bar " .. i)
+            local label = "Tracking Bar: " .. name
+            if seen[label] then label = label .. " (" .. tostring(specKey) .. ")" end
+            seen[label] = true
+            out[#out + 1] = { key = "bar:" .. tostring(specKey) .. ":" .. i, label = label, style = bar }
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Duration text: hours and minutes as whole units, whole seconds (rounded up) at or above
+-- the decimal threshold, tenths below it.
+function S.FormatTime(sec, decimalThreshold)
+  if not sec or sec <= 0 then return "" end
+  if sec >= 3600 then return string.format("%dh", math.floor(sec / 3600)) end
+  if sec >= 60 then return string.format("%dm", math.floor(sec / 60)) end
+  if sec >= (decimalThreshold or 10) then return string.format("%d", math.ceil(sec)) end
+  return string.format("%.1f", sec)
+end
+
+-- What the bar shows for a state: fill range and value, fill colour, and the three texts.
+function S.BarValues(cfg, stacks, left, total, maxStacks)
+  local v = {}
+  if cfg.stackBasedBar then
+    v.min, v.max, v.value = 0, maxStacks, stacks
+  else
+    v.min, v.max, v.value = 0, total, left
+  end
+  if cfg.stackThresholdEnabled and stacks > 0 and stacks >= (cfg.stackThreshold or maxStacks) then
+    v.r, v.g, v.b, v.a = cfg.stackThresholdR, cfg.stackThresholdG, cfg.stackThresholdB, cfg.stackThresholdA
+  else
+    v.r, v.g, v.b, v.a = cfg.fillR, cfg.fillG, cfg.fillB, cfg.fillA
+  end
+  v.timer = stacks > 0 and S.FormatTime(left, cfg.timerDecimalThreshold) or ""
+  v.stacks = stacks > 0 and tostring(stacks) or ""
+  v.name = (type(cfg.customName) == "string" and cfg.customName ~= "") and cfg.customName or nil
+  return v
+end
+
+-- Whether the bar should be on screen.
+function S.ShouldShow(cfg, isMage, stacks, inCombat, preview)
+  if preview then return true end
+  if not cfg.enabled or not isMage then return false end
+  if cfg.onlyInCombat and not inCombat then return false end
+  if cfg.hideWhenInactive and stacks == 0 then return false end
+  return true
+end
+
+ns.Settings = S
+return S

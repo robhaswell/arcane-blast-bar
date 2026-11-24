@@ -1,0 +1,272 @@
+-- Loads the whole addon against stubbed game (and EllesmereUI) APIs and drives it through
+-- events: catches Lua errors and checks the wiring, not pixels.
+local T = ...
+
+local function mock(kind)
+  local o = { kind = kind, scripts = {}, events = {}, shown = kind ~= "frame", points = 0 }
+  return setmetatable(o, { __index = function(self, k)
+    return function() end -- any method we don't model is a no-op
+  end })
+end
+
+local function newObject(kind)
+  local o = mock(kind)
+  o.SetScript = function(self, k, fn) self.scripts[k] = fn end
+  o.GetScript = function(self, k) return self.scripts[k] end
+  o.HookScript = o.SetScript
+  o.RegisterEvent = function(self, e) self.events[e] = true end
+  o.RegisterUnitEvent = function(self, e) self.events[e] = true end
+  o.Show = function(self) self.shown = true end
+  o.Hide = function(self) self.shown = false end
+  o.SetShown = function(self, v) self.shown = v and true or false end
+  o.IsShown = function(self) return self.shown end
+  o.IsVisible = function(self) return self.shown end
+  o.CreateTexture = function() return newObject("texture") end
+  o.CreateFontString = function()
+    local fs = newObject("fontstring")
+    fs.SetText = function(self, t) self.text = t end
+    fs.SetFont = function(self, font, size) self.font, self.size = font, size end
+    return fs
+  end
+  o.GetFrameLevel = function() return 1 end
+  o.GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end
+  o.SetMinMaxValues = function(self, a, b) self.min, self.max = a, b end
+  o.SetValue = function(self, v) self.value = v end
+  o.GetStatusBarTexture = function(self)
+    self.fill = self.fill or newObject("texture")
+    return self.fill
+  end
+  return o
+end
+
+local function setupGame(env)
+  _G.UIParent = newObject("frame")
+  _G.STANDARD_TEXT_FONT = "font"
+  _G.CreateFrame = function(kind) return newObject(kind == "StatusBar" and "statusbar" or "frame") end
+  _G.GetTime = function() return env.now end
+  _G.UnitClass = function() return "Mage", env.class end
+  _G.UnitAffectingCombat = function() return env.combat end
+  _G.issecretvalue = function(v) return v == env.SECRET end
+  _G.C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
+    T.eq(id, 400573, "aura id")
+    return env.aura
+  end }
+  _G.C_Spell = {
+    GetSpellName = function(id) return env.names[id] end,
+    GetSpellTexture = function() return 135735 end,
+  }
+  env.timers = {}
+  _G.C_Timer = { After = function(_, fn) env.timers[#env.timers + 1] = fn end }
+  _G.Enum = { StatusBarInterpolation = { ExponentialEaseOut = 1 } }
+  _G.SlashCmdList = {}
+  _G.ArcaneBlastBarDB = nil
+  _G.EllesmereUI = nil
+  _G.EllesmereUIDB = nil
+  _G.print = function(...) env.printed[#env.printed + 1] = table.concat({ ... }, " ") end
+end
+
+local FILES = { "Tracker.lua", "Settings.lua", "Bar.lua", "Core.lua", "EllesmereUIPlugin.lua" }
+
+local function boot(opts)
+  local env = { now = 1000, class = opts.class or "MAGE", combat = false, names = { [400574] = "Arcane Blast", [1239700] = "Arcane Blast", [133] = "Fireball" }, SECRET = {}, printed = {} }
+  setupGame(env)
+  if opts.eui then _G.EllesmereUI = opts.eui end
+  local ns = {}
+  for _, f in ipairs(FILES) do T.load(f, ns) end
+  env.ns = ns
+  env.fire = function(event, ...)
+    ns.core:GetScript("OnEvent")(ns.core, event, ...)
+  end
+  env.runTimers = function()
+    local list = env.timers
+    env.timers = {}
+    for _, fn in ipairs(list) do fn() end
+  end
+  env.fire("PLAYER_LOGIN")
+  env.fire("PLAYER_ENTERING_WORLD")
+  return env
+end
+
+local realPrint = print
+
+T.test("standalone: casts show the bar with stacks and time", function()
+  local env = boot({})
+  local fr = env.ns.Bar.frame
+  T.eq(fr.shown, false, "hidden at 0 stacks")
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 400574)
+  env.runTimers()
+  T.eq(fr.shown, true, "shown after a cast")
+  T.eq(fr.stacksText.text, "1", "1 stack shows")
+  env.now = 1001.5
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 1239700)
+  env.ns.OnUpdate(nil, 0.05)
+  T.eq(fr.stacksText.text, "2", "2 stacks")
+  T.eq(fr.bar.max, 18, "time fill max is 18")
+  T.near(fr.bar.value, 16.5, "fill is time left")
+  env.now = 1018
+  env.ns.OnUpdate(nil, 0.05)
+  T.eq(fr.shown, false, "gone at 18 s")
+  T.eq(env.ns.core:GetScript("OnUpdate"), nil, "stops ticking")
+  _G.print = realPrint
+end)
+
+T.test("standalone: other spells, other units and secret IDs are ignored", function()
+  local env = boot({})
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 133)
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "target", "g", 400574)
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", env.SECRET)
+  T.eq(env.ns.tracker.stacks, 0, "no stacks")
+  env.names[999] = "Arcane Blast"
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 999)
+  T.eq(env.ns.tracker.stacks, 1, "unknown rank matched by name")
+  _G.print = realPrint
+end)
+
+T.test("standalone: a readable aura corrects the count on the next frame", function()
+  local env = boot({})
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+  env.aura = { applications = 1, expirationTime = 1018 }
+  env.runTimers()
+  T.eq(env.ns.tracker.stacks, 1, "aura wins")
+  env.aura = nil
+  env.fire("UNIT_AURA", "player")
+  T.eq(env.ns.tracker.stacks, 0, "aura gone out of combat")
+  _G.print = realPrint
+end)
+
+T.test("standalone: death clears, non-mage stays idle", function()
+  local env = boot({})
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+  env.fire("PLAYER_DEAD")
+  T.eq(env.ns.tracker.stacks, 0, "cleared")
+  local w = boot({ class = "WARRIOR" })
+  T.eq(w.ns.core.events.UNIT_SPELLCAST_SUCCEEDED, nil, "no cast events for a warrior")
+  _G.print = realPrint
+end)
+
+T.test("standalone: slash commands", function()
+  local env = boot({})
+  SlashCmdList.ARCANEBLASTBAR("preview")
+  T.eq(env.ns.Bar.frame.shown, true, "preview shows")
+  T.eq(env.ns.Bar.frame.stacksText.text, "3", "preview stacks")
+  SlashCmdList.ARCANEBLASTBAR("preview")
+  T.eq(env.ns.Bar.frame.shown, false, "preview off")
+  ArcaneBlastBarDB.width = 50
+  SlashCmdList.ARCANEBLASTBAR("reset")
+  T.eq(ArcaneBlastBarDB.width, 270, "reset")
+  SlashCmdList.ARCANEBLASTBAR("")
+  T.eq(#env.printed > 0, true, "usage printed without EllesmereUI")
+  _G.print = realPrint
+end)
+
+local function euiStub(state)
+  local W = {}
+  function W:SectionHeader(_, text) state.rows[#state.rows + 1] = { header = text }; return newObject("frame"), 40 end
+  function W:DualRow(_, _, l, r) state.rows[#state.rows + 1] = { l, r }; return newObject("frame"), 50 end
+  function W:WideButton(_, text, _, onClick) state.buttons[text] = onClick; return newObject("frame"), 40 end
+  local E = {
+    Widgets = W,
+    RegisterPlugin = function(id, spec) state.pluginId, state.spec = id, spec; return true end,
+    OpenPlugin = function(id) state.opened = id; return true end,
+    IsSearchPrebuild = function() return state.prebuild end,
+    MakeUnlockElement = function(o) return o end,
+    IsUnlockAnchored = function() return state.anchored end,
+    BuildBarTextureTables = function() return { flat = "flat.tga" }, { none = "None", flat = "Flat" }, { "none", "flat" } end,
+    AppendSharedMediaTextures = function() end,
+    ResolveTexturePath = function(t, k, fb) return t[k] or fb end,
+    ApplyModuleFont = function(fs, _, size, key) fs:SetFont("eui-" .. key, size) end,
+    BlankRowCfg = function() return { type = "label", text = "" } end,
+    RefreshPage = function() state.refreshed = (state.refreshed or 0) + 1 end,
+  }
+  function E:RegisterUnlockElements(elems, folder) state.unlock, state.folder = elems, folder end
+  function E:RegisterUnlockModeListener(_, fn) state.unlockListener = fn end
+  return E
+end
+
+T.test("EllesmereUI: plugin, unlock element, media", function()
+  local state = { rows = {}, buttons = {} }
+  local env = boot({ eui = euiStub(state) })
+  T.eq(state.pluginId, "ArcaneBlastBar", "plugin id is the folder name")
+  T.eq(state.spec.label, "Arcane Blast Bar", "label")
+  T.eq(state.folder, "ArcaneBlastBar", "unlock folder")
+  local elem = state.unlock[1]
+  T.eq(elem.key, "ArcaneBlastBar", "unlock key")
+  local w, h = elem.getSize()
+  T.eq(w, 270, "size w"); T.eq(h, 24, "size h")
+  elem.savePos("ArcaneBlastBar", "TOP", "TOP", 5, -10)
+  T.eq(elem.loadPos().x, 5, "position saved")
+  elem.setWidth("ArcaneBlastBar", 199.6)
+  T.eq(ArcaneBlastBarDB.width, 200, "width set")
+  T.eq(env.ns.Bar.frame.timerText.font, "eui-cdm", "Tracking Bar font")
+  state.unlockListener(true)
+  T.eq(env.ns.Bar.frame.shown, true, "unlock mode previews")
+  state.unlockListener(false)
+  SlashCmdList.ARCANEBLASTBAR("")
+  T.eq(state.opened, "ArcaneBlastBar", "slash opens the plugin")
+  _G.print = realPrint
+end)
+
+T.test("EllesmereUI: every option reads and writes without errors", function()
+  local state = { rows = {}, buttons = {} }
+  local env = boot({ eui = euiStub(state) })
+  local parent = newObject("frame")
+  parent.shown = true
+  local height = state.spec.modules[1].buildPage("Bar", parent, -10)
+  T.eq(height > 0, true, "height")
+  T.eq(env.ns.Bar.frame.shown, true, "page previews the bar")
+  local n = 0
+  for _, r in ipairs(state.rows) do
+    for i = 1, 2 do
+      local c = r[i]
+      T.eq(r.header == nil and c == nil, false, "no nil half")
+      if c and c.getValue then
+        n = n + 1
+        local v = c.getValue()
+        if c.type == "slider" then c.setValue(c.max)
+        elseif c.type == "toggle" then c.setValue(not v)
+        elseif c.type == "dropdown" then c.setValue(c.order[#c.order])
+        elseif c.type == "colorpicker" then c.setValue(0.1, 0.2, 0.3, 0.4) end
+      end
+    end
+  end
+  T.eq(n >= 30, true, "options found: " .. n)
+  T.eq(ArcaneBlastBarDB.nameTextR, 0.1, "colour written")
+  state.spec.modules[1].onModuleLeave()
+  state.spec.modules[1].onReset()
+  T.eq(ArcaneBlastBarDB.height, 24, "reset")
+  _G.print = realPrint
+end)
+
+T.test("EllesmereUI: Apply to Bar copies a Tracking Bar preset", function()
+  local state = { rows = {}, buttons = {} }
+  local env = boot({ eui = euiStub(state) })
+  _G.EllesmereUIDB = { activeProfile = "Default", profiles = { Default = { addons = { EllesmereUICooldownManager = {
+    tbbStylePresets = { { name = "Bar", style = { width = 222, fillR = 0.3, texture = "flat" } } } } } } } }
+  state.spec.modules[1].buildPage("Bar", newObject("frame"), 0)
+  state.buttons["Apply to Bar"]()
+  T.eq(ArcaneBlastBarDB.width, 222, "width copied")
+  T.eq(ArcaneBlastBarDB.texture, "flat", "texture copied")
+  T.eq(state.refreshed >= 1, true, "page refreshed")
+  T.eq(EllesmereUIDB.profiles.Default.addons.EllesmereUICooldownManager.tbbStylePresets[1].style.width, 222, "EUI data untouched")
+  _G.print = realPrint
+end)
+
+T.test("EllesmereUI: search pre-build has no side effects", function()
+  local state = { rows = {}, buttons = {}, prebuild = true }
+  local env = boot({ eui = euiStub(state) })
+  local parent = newObject("frame"); parent.shown = true
+  state.spec.modules[1].buildPage("Bar", parent, 0)
+  T.eq(env.ns.Bar.frame.shown, false, "no preview during pre-build")
+  _G.print = realPrint
+end)
+
+T.test("EllesmereUI: an anchored bar keeps EUI's placement", function()
+  local state = { rows = {}, buttons = {}, anchored = true }
+  local env = boot({ eui = euiStub(state) })
+  local calls = 0
+  env.ns.Bar.frame.SetPoint = function() calls = calls + 1 end
+  env.ns.ApplyPosition()
+  T.eq(calls, 0, "not moved")
+  _G.print = realPrint
+end)

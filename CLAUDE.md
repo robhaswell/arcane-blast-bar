@@ -1,0 +1,38 @@
+# Arcane Blast Bar
+
+A World of Warcraft addon for **WoW Forever** (interface 16001; the retail 12.x client with Midnight-style addon
+restrictions) that shows a Mage's Arcane Blast stacks and their 18 s window as a bar. Optional EllesmereUI
+integration: its look and options match EllesmereUI's Cooldown Manager tracking bars. Intended for CurseForge.
+
+## Hard rules
+
+- **EllesmereUI is all-rights-reserved.** Never copy its code, textures or fonts into this repo. At runtime we may
+  read its public globals and settings and call its exported functions, always checked for existence first, and the
+  addon must work (with its own look) when EllesmereUI is missing or changes.
+- Never write to another addon's SavedVariables or settings tables.
+- **Never call game (C) APIs inside a Lua coroutine** on this client (it crashed the client; see goblin-mode's
+  `docs/kb/architecture.md`). Don't `pcall` C APIs with bad arguments to probe them.
+- Aura values may be **secret** in combat: test with `issecretvalue` before comparing or doing arithmetic.
+- Display only: no protected actions.
+- No personal data (character names, realm, account) in code, tests or docs.
+
+## Facts the design rests on
+
+From the user's combat logs (2026-11-24), recorded in goblin-mode's `docs/kb/mage-spells.md`: the stack aura is
+400573 (a harmful aura on yourself) for every stack and rank; each successful cast adds one stack in the same
+millisecond; cap 4; 18 s from the first stack, never extended; the game logs a refresh on the 3rd and 4th stack that
+re-stamps the aura's duration as the time left (why naive bars jump back to full). Cast IDs: 400574, 1239696,
+1239697, 1239699, 1239700.
+
+## Layout
+
+The repo root is the addon folder (`ArcaneBlastBar.toc`). `tests/` is offline: run
+`& "$env:LOCALAPPDATA\Programs\LuaJIT\bin\luajit.exe" tests/run.lua` from the repo root.
+
+## Working conventions
+
+- Commit and push when a piece of work is done (remote `origin`, branch `main`).
+- Release flow: the game loads a separate worktree, `..\arcane-blast-bar-live`, through the junction
+  `_forever_\Interface\AddOns\ArcaneBlastBar`. Promote a reviewed commit with
+  `git -C ..\arcane-blast-bar-live checkout --detach <commit>`, then `/reload`. Never point the junction at the dev
+  tree, and don't edit the live worktree.

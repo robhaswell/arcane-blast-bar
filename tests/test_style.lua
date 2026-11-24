@@ -1,0 +1,96 @@
+local T = ...
+local S = T.load("Settings.lua").Settings
+
+T.test("InitDB fills defaults and keeps saved values", function()
+  local db = S.InitDB({ width = 100 })
+  T.eq(db.width, 100, "kept")
+  T.eq(db.height, 24, "default")
+  T.eq(S.InitDB(nil).enabled, true, "nil db")
+end)
+
+T.test("Reset restores defaults", function()
+  local db = S.InitDB({ width = 100, junk = 1 })
+  S.Reset(db)
+  T.eq(db.width, 270, "width"); T.eq(db.junk, nil, "junk gone")
+end)
+
+T.test("ImportStyle copies style keys of the right type only", function()
+  local db = S.InitDB({})
+  local n = S.ImportStyle(db, { width = 300, height = "big", fillR = 0.5, spellID = 400588, stackBasedBar = true, texture = "sm:Flat" })
+  T.eq(db.width, 300, "width"); T.eq(db.height, 24, "wrong type ignored")
+  T.eq(db.fillR, 0.5, "colour"); T.eq(db.spellID, nil, "identity not copied")
+  T.eq(db.stackBasedBar, false, "mode not copied"); T.eq(db.texture, "sm:Flat", "texture")
+  T.eq(n, 3, "count")
+end)
+
+T.test("ImportStyle maps hidden texts without positions", function()
+  local db = S.InitDB({})
+  S.ImportStyle(db, { showTimer = false, showName = false })
+  T.eq(db.timerPosition, "none", "timer"); T.eq(db.namePosition, "none", "name")
+end)
+
+local euiDB = {
+  activeProfile = "Main",
+  profiles = { Main = { addons = { EllesmereUICooldownManager = {
+    tbbStylePresets = { { name = "Bar", style = { width = 250 } }, { name = "bad" } },
+  } } } },
+  spellAssignments = { profiles = { Main = { specProfiles = {
+    ["65"] = { trackedBuffBars = { bars = { { name = "Missile Barrage", width = 270 }, { customName = "Custom" } } } },
+    ["62"] = { trackedBuffBars = { bars = { { name = "Missile Barrage" } } } },
+  } } } },
+}
+
+T.test("ListStyleSources finds presets then tracking bars of the active profile", function()
+  local list = S.ListStyleSources(euiDB)
+  T.eq(#list, 4, "count")
+  T.eq(list[1].label, "Preset: Bar", "preset")
+  T.eq(list[1].style.width, 250, "preset style")
+  T.eq(list[2].label, "Tracking Bar: Missile Barrage", "first bar (spec 62 sorts first)")
+  T.eq(list[3].label, "Tracking Bar: Missile Barrage (65)", "duplicate name gets its spec")
+  T.eq(list[4].label, "Tracking Bar: Custom", "custom name")
+end)
+
+T.test("ListStyleSources survives missing or odd data", function()
+  T.eq(#S.ListStyleSources(nil), 0, "nil")
+  T.eq(#S.ListStyleSources({ profiles = 5 }), 0, "odd")
+  T.eq(#S.ListStyleSources({ profiles = { Default = {} } }), 0, "empty default")
+end)
+
+T.test("FormatTime", function()
+  T.eq(S.FormatTime(0), "", "zero")
+  T.eq(S.FormatTime(17.2), "18", "whole seconds rounded up")
+  T.eq(S.FormatTime(9.94), "9.9", "tenths below 10")
+  T.eq(S.FormatTime(4.2, 3), "5", "custom threshold")
+  T.eq(S.FormatTime(75), "1m", "minutes")
+end)
+
+T.test("BarValues in time and stack modes", function()
+  local cfg = S.InitDB({})
+  local v = S.BarValues(cfg, 2, 9.5, 18, 4)
+  T.eq(v.max, 18, "time max"); T.eq(v.value, 9.5, "time value")
+  T.eq(v.stacks, "2", "stacks text"); T.eq(v.timer, "9.5", "timer text")
+  cfg.stackBasedBar = true
+  v = S.BarValues(cfg, 3, 9.5, 18, 4)
+  T.eq(v.max, 4, "stack max"); T.eq(v.value, 3, "stack value")
+  v = S.BarValues(cfg, 0, 0, 18, 4)
+  T.eq(v.timer, "", "no timer at 0"); T.eq(v.stacks, "", "no stacks at 0")
+end)
+
+T.test("stack threshold colour", function()
+  local cfg = S.InitDB({ stackThresholdEnabled = true, stackThreshold = 4 })
+  T.eq(S.BarValues(cfg, 3, 5, 18, 4).r, cfg.fillR, "below")
+  T.eq(S.BarValues(cfg, 4, 5, 18, 4).r, cfg.stackThresholdR, "at")
+end)
+
+T.test("ShouldShow", function()
+  local cfg = S.InitDB({})
+  T.eq(S.ShouldShow(cfg, true, 0, false, false), false, "inactive hidden")
+  T.eq(S.ShouldShow(cfg, true, 1, false, false), true, "active")
+  T.eq(S.ShouldShow(cfg, false, 1, false, false), false, "not a mage")
+  T.eq(S.ShouldShow(cfg, false, 0, false, true), true, "preview")
+  cfg.onlyInCombat = true
+  T.eq(S.ShouldShow(cfg, true, 1, false, false), false, "out of combat")
+  T.eq(S.ShouldShow(cfg, true, 1, true, false), true, "in combat")
+  cfg.onlyInCombat, cfg.hideWhenInactive = false, false
+  T.eq(S.ShouldShow(cfg, true, 0, false, false), true, "always shown")
+end)
