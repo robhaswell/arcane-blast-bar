@@ -31,3 +31,7 @@ defaults.
 ## Development
 
 Pure logic is tested offline with LuaJIT: `luajit tests/run.lua` from the repo root.
+
+## License
+
+MIT, copyright (c) 2026 Rob Haswell. See [LICENSE](LICENSE).
