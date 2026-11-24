@@ -110,6 +110,22 @@ local function dropdown(text, key, values, order, tooltip)
     setValue = function(v) DB()[key] = v; changed() end }
 end
 
+-- A text position. Picking one also turns the text's show flag back on.
+local function textPosition(text, key, flag)
+  return { type = "dropdown", text = text, values = POSITIONS, order = POSITION_ORDER,
+    getValue = function()
+      local c = DB()
+      if flag and c[flag] == false then return "none" end
+      return c[key]
+    end,
+    setValue = function(v)
+      local c = DB()
+      c[key] = v
+      if flag then c[flag] = true end
+      changed()
+    end }
+end
+
 local function color(text, prefix, hasAlpha)
   return { type = "colorpicker", text = text, hasAlpha = hasAlpha,
     getValue = function()
@@ -219,9 +235,9 @@ local function buildPage(_, parent, yOffset)
   y = row(W, parent, y, slider("Height", "height", 4, 80, 1), slider("Width", "width", 20, 600, 1))
   y = row(W, parent, y, toggle("Vertical Orientation", "verticalOrientation"),
     (function() local v, o = textureChoices(); return dropdown("Bar Texture", "texture", v, o) end)())
-  y = row(W, parent, y, dropdown("Name Text", "namePosition", POSITIONS, POSITION_ORDER),
-    dropdown("Duration Text", "timerPosition", POSITIONS, POSITION_ORDER))
-  y = row(W, parent, y, dropdown("Stacks Text", "stacksPosition", POSITIONS, POSITION_ORDER),
+  y = row(W, parent, y, textPosition("Name Text", "namePosition", "showName"),
+    textPosition("Duration Text", "timerPosition", "showTimer"))
+  y = row(W, parent, y, textPosition("Stacks Text", "stacksPosition"),
     dropdown("Bar Strata", "strata", STRATA, STRATA_ORDER))
   y = row(W, parent, y, toggle("Reverse Fill", "reverseFill"),
     toggle("Smooth Bars", "smoothBars", "Ease the fill between stack counts (stacks fill)."))
@@ -251,7 +267,8 @@ local function buildPage(_, parent, yOffset)
   y = row(W, parent, y, slider("Opacity", "opacity", 0, 1, 0.05), slider("Border Size", "borderSize", 0, 4, 1))
   y = row(W, parent, y, color("Border Color", "border", true), nil)
 
-  return math.abs(y - yOffset)
+  -- Total content height from the page top, as EllesmereUI's own pages return it.
+  return math.abs(y)
 end
 
 local function registerPlugin()
@@ -283,7 +300,8 @@ end
 function ns.Integrate()
   if not EUI then return end
   useEUIMedia()
-  registerUnlock()
+  -- Only a Mage gets a mover: on other classes the bar never shows.
+  if ns.IsMage() then registerUnlock() end
 end
 
 -- The plugin itself registers from the main chunk; its pages only build once the panel opens.

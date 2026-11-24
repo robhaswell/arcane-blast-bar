@@ -49,6 +49,7 @@ function Tracker:Expire(now)
 end
 
 function Tracker:OnCast(now)
+  self.lastCast = now
   self:Expire(now)
   if self.stacks == 0 then
     self.stacks = 1
@@ -82,14 +83,19 @@ end
 -- is only trusted to mean "gone" once a readable aura has been seen and out of combat:
 -- the client can also answer nil while a non-whitelisted aura is up, and in combat we can't
 -- tell the two apart, so the cast window stands.
+-- A nil read just after a cast is not trusted either: the aura update can arrive a frame or
+-- two after the cast event.
+Tracker.CAST_GRACE = 0.5
+
 function Tracker:Reconcile(now, aura, inCombat, isSecret)
+  if isSecret(aura) then return end
   if aura ~= nil then
-    if isSecret(aura) then return end
     local apps, exp = aura.applications, aura.expirationTime
     if isSecret(apps) or isSecret(exp) then return end
     self.auraReadable = true
     self:OnAura(now, true, apps, exp)
-  elseif self.auraReadable and not inCombat then
+  elseif self.auraReadable and not inCombat
+      and not (self.lastCast and now - self.lastCast < Tracker.CAST_GRACE) then
     self:Clear()
   end
 end

@@ -207,6 +207,11 @@ function Bar.ApplyStyle(cfg, maxStacks)
   fr._lastMax, fr._lastStacks, fr._lastName = nil, nil, nil
 end
 
+-- Forgets the last drawn stack count, so the next draw snaps instead of easing from it.
+function Bar.Forget()
+  if f then f._lastStacks = nil end
+end
+
 -- Draws one state. v comes from Settings.BarValues.
 function Bar.Draw(cfg, v, stacks, defaultName)
   local fr = f
@@ -216,7 +221,8 @@ function Bar.Draw(cfg, v, stacks, defaultName)
     fr._lastMax = v.max
   end
   local interp = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
-  if cfg.stackBasedBar and cfg.smoothBars and interp and fr:IsShown() and fr._lastStacks ~= nil then
+  -- Ease only between counts the player saw; a bar that just appeared snaps (Bar.Forget).
+  if cfg.stackBasedBar and cfg.smoothBars and interp and fr._lastStacks ~= nil then
     if fr._lastStacks ~= stacks then fr.bar:SetValue(v.value, interp) end
   else
     fr.bar:SetValue(v.value)

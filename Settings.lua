@@ -53,9 +53,9 @@ S.DEFAULTS = {
 S.STYLE_KEYS = {
   "width", "height", "verticalOrientation", "reverseFill", "texture", "strata",
   "fillR", "fillG", "fillB", "fillA", "bgR", "bgG", "bgB", "bgA", "opacity",
-  "showName", "namePosition", "nameSize", "nameX", "nameY",
+  "namePosition", "nameSize", "nameX", "nameY",
   "nameTextR", "nameTextG", "nameTextB", "nameTextA",
-  "showTimer", "timerPosition", "timerSize", "timerX", "timerY",
+  "timerPosition", "timerSize", "timerX", "timerY",
   "timerTextR", "timerTextG", "timerTextB", "timerTextA",
   "stacksPosition", "stacksSize", "stacksX", "stacksY",
   "stacksTextR", "stacksTextG", "stacksTextB", "stacksTextA",
@@ -78,8 +78,10 @@ function S.Reset(db)
   return S.InitDB(db)
 end
 
--- Copies the style keys a source has (and only values of the same type) into cfg.
--- Returns how many were copied.
+-- Copies a source's style into cfg, key for key: a style key the source doesn't set (or sets
+-- to a value of the wrong type) goes back to our default, so the result looks like the
+-- source rather than like the source layered over whatever was applied before.
+-- Returns how many keys came from the source.
 function S.ImportStyle(cfg, style)
   if type(style) ~= "table" then return 0 end
   local n = 0
@@ -88,11 +90,15 @@ function S.ImportStyle(cfg, style)
     if v ~= nil and (S.DEFAULTS[k] == nil or type(v) == type(S.DEFAULTS[k])) then
       cfg[k] = v
       n = n + 1
+    else
+      cfg[k] = S.DEFAULTS[k]
     end
   end
-  -- EllesmereUI keeps text positions with a show flag; an older bar may have only the flag.
-  if style.timerPosition == nil and style.showTimer == false then cfg.timerPosition = "none" end
-  if style.namePosition == nil and style.showName == false then cfg.namePosition = "none" end
+  -- EllesmereUI hides a text with a show flag as well as a position. We keep only the
+  -- position (the flag has no option of its own here), so a hidden text becomes "none".
+  if style.showTimer == false then cfg.timerPosition = "none" end
+  if style.showName == false then cfg.namePosition = "none" end
+  cfg.showTimer, cfg.showName = true, true
   return n
 end
 

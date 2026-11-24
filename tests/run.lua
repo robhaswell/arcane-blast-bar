@@ -13,6 +13,7 @@ function T.load(file, ns)
 end
 
 local failures, passed, current = 0, 0, nil
+local print = print -- tests may replace the global print
 
 function T.eq(actual, expected, msg)
   if actual ~= expected then

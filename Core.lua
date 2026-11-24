@@ -22,6 +22,7 @@ end
 local function now() return GetTime() end
 
 function ns.DB() return ArcaneBlastBarDB end
+function ns.IsMage() return isMage end
 
 local function previewOn()
   return next(previewOwners) ~= nil
@@ -49,7 +50,10 @@ local function render(force)
     stacks, left, total = tracker:State(t)
   end
   local show = S.ShouldShow(cfg, isMage, stacks, inCombat, preview)
-  if show ~= fr:IsShown() then fr:SetShown(show) end
+  if show ~= fr:IsShown() then
+    if show then Bar.Forget() end -- appearing: no easing from a count drawn before it hid
+    fr:SetShown(show)
+  end
   if show then
     Bar.Draw(cfg, S.BarValues(cfg, stacks, left, total, Tracker.MAX_STACKS), stacks, defaultName)
   end
@@ -124,12 +128,26 @@ local function reconcileSoon()
   end)
 end
 
+-- The localized spell name. Spell data may not be loaded at login, so retry until it is.
+local nameResolved = false
+local function resolveName()
+  if nameResolved then return end
+  local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(400574)
+  if not isSecret(n) and type(n) == "string" and n ~= "" then
+    defaultName = n
+    nameResolved = true
+  end
+end
+
 local function isArcaneBlast(spellID)
-  if spellID == nil or isSecret(spellID) then return false end
+  if isSecret(spellID) or spellID == nil then return false end
   if Tracker.CAST_IDS[spellID] then return true end
   -- A rank this list doesn't know yet: match by the localized name.
+  resolveName()
+  if not nameResolved then return false end
   local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
-  return name ~= nil and not isSecret(name) and name == defaultName
+  if isSecret(name) then return false end
+  return name == defaultName
 end
 
 local handlers = {}
@@ -182,8 +200,7 @@ function handlers.PLAYER_LOGIN()
   ArcaneBlastBarDB = S.InitDB(ArcaneBlastBarDB)
   local _, class = UnitClass("player")
   isMage = class == "MAGE"
-  local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(400574)
-  if type(n) == "string" and not isSecret(n) then defaultName = n end
+  resolveName()
   Bar.Create()
   if ns.Integrate then ns.Integrate() end
   ns.Refresh()

@@ -94,3 +94,18 @@ T.test("ShouldShow", function()
   cfg.onlyInCombat, cfg.hideWhenInactive = false, false
   T.eq(S.ShouldShow(cfg, true, 0, false, false), true, "always shown")
 end)
+
+T.test("ImportStyle resets keys the source leaves unset", function()
+  local db = S.InitDB({})
+  S.ImportStyle(db, { borderSize = 2, borderR = 1 })
+  S.ImportStyle(db, { width = 200 })
+  T.eq(db.borderSize, 0, "border from the earlier preset gone")
+  T.eq(db.borderR, 0, "border colour reset")
+  T.eq(db.width, 200, "width")
+end)
+
+T.test("ImportStyle turns hidden texts into position none, flags stay on", function()
+  local db = S.InitDB({})
+  S.ImportStyle(db, { showTimer = false, timerPosition = "right" })
+  T.eq(db.timerPosition, "none", "timer none"); T.eq(db.showTimer, true, "flag on")
+end)

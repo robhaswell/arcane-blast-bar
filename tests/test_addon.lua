@@ -5,7 +5,8 @@ local T = ...
 local function mock(kind)
   local o = { kind = kind, scripts = {}, events = {}, shown = kind ~= "frame", points = 0 }
   return setmetatable(o, { __index = function(self, k)
-    return function() end -- any method we don't model is a no-op
+    -- Any widget method we don't model is a no-op; plain fields stay nil.
+    if type(k) == "string" and k:match("^%u") then return function() end end
   end })
 end
 
@@ -130,6 +131,7 @@ T.test("standalone: a readable aura corrects the count on the next frame", funct
   env.runTimers()
   T.eq(env.ns.tracker.stacks, 1, "aura wins")
   env.aura = nil
+  env.now = env.now + 1 -- past the cast grace
   env.fire("UNIT_AURA", "player")
   T.eq(env.ns.tracker.stacks, 0, "aura gone out of combat")
   _G.print = realPrint
@@ -268,5 +270,22 @@ T.test("EllesmereUI: an anchored bar keeps EUI's placement", function()
   env.ns.Bar.frame.SetPoint = function() calls = calls + 1 end
   env.ns.ApplyPosition()
   T.eq(calls, 0, "not moved")
+  _G.print = realPrint
+end)
+
+T.test("stacks fill: a new window snaps to 1 instead of easing from the old count", function()
+  local env = boot({})
+  ArcaneBlastBarDB.stackBasedBar = true
+  env.ns.Refresh()
+  local bar = env.ns.Bar.frame.bar
+  local lastInterp
+  bar.SetValue = function(self, v, interp) self.value, lastInterp = v, interp end
+  for _ = 1, 4 do env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574) end
+  T.eq(bar.value, 4, "4 stacks"); T.eq(lastInterp, 1, "eased between counts")
+  env.now = env.now + 19
+  env.ns.OnUpdate(nil, 0.05)
+  T.eq(env.ns.Bar.frame.shown, false, "hidden")
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+  T.eq(bar.value, 1, "1 stack"); T.eq(lastInterp, nil, "snapped")
   _G.print = realPrint
 end)
