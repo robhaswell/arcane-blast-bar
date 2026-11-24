@@ -41,7 +41,8 @@ release**, anything new that shows or changes something for existing users defau
 `.github/workflows/release.yml` runs the tests, then the BigWigs packager: a pushed tag `vX.Y.Z` packages the
 addon (`.pkgmeta` leaves out `tests/` and this file) and uploads it to CurseForge (WoW Forever, from
 `## Interface: 16001`) and a GitHub release. Running the workflow by hand is a dry run: zip as an artifact, no
-upload. To release: bump `## Version` in the TOC, commit, `git tag vX.Y.Z`, `git push --tags`. Needs the
+upload. To release: bump `## Version` in the TOC, add the version to `CHANGELOG.md` (the notes users see), commit,
+`git tag vX.Y.Z`, `git push --tags`. Needs the
 `CF_API_KEY` repository secret and `## X-Curse-Project-ID` in the TOC.
 
 ## Working conventions
