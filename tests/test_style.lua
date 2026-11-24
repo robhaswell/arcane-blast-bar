@@ -109,3 +109,39 @@ T.test("ImportStyle turns hidden texts into position none, flags stay on", funct
   S.ImportStyle(db, { showTimer = false, timerPosition = "right" })
   T.eq(db.timerPosition, "none", "timer none"); T.eq(db.showTimer, true, "flag on")
 end)
+
+T.test("PipLayout: off, fill the bar's length, fixed size", function()
+  local cfg = S.InitDB({})
+  cfg.pipStyle = "none"
+  T.eq(S.PipLayout(cfg, 4), nil, "off")
+  cfg.pipStyle = "modern"
+  local L = S.PipLayout(cfg, 4) -- width 270, gap 2 -> blocks of 66
+  T.eq(L.blocks[1].w, 66, "fill width"); T.eq(L.w, 270, "row width")
+  T.eq(L.blocks[4].x, 204, "4th block x")
+  T.eq(L.point, "BOTTOM", "above the bar"); T.eq(L.y, 2, "distance")
+  cfg.pipSize, cfg.pipPosition = 20, "bottom"
+  L = S.PipLayout(cfg, 4)
+  T.eq(L.w, 86, "fixed size row"); T.eq(L.point, "TOP", "below"); T.eq(L.y, -2, "below distance")
+end)
+
+T.test("PipLayout: reverse fill and vertical", function()
+  local cfg = S.InitDB({ reverseFill = true })
+  local L = S.PipLayout(cfg, 4)
+  T.eq(L.blocks[1].x, 204, "first block at the far end")
+  cfg.reverseFill, cfg.verticalOrientation, cfg.width, cfg.height = false, true, 24, 200
+  L = S.PipLayout(cfg, 4)
+  T.eq(L.point, "RIGHT", "left of the bar"); T.eq(L.x, -2, "distance")
+  T.eq(L.w, 6, "row thickness"); T.eq(L.blocks[2].y, 50, "2nd block up (blocks of 48, gap 2)")
+  cfg.pipPosition = "bottom"
+  T.eq(S.PipLayout(cfg, 4).point, "LEFT", "right of the bar")
+end)
+
+T.test("BarValues: block colours", function()
+  local cfg = S.InitDB({})
+  local v = S.BarValues(cfg, 2, 10, 18, 4)
+  T.eq(v.pips[2][1], cfg.pipR, "lit"); T.eq(v.pips[3][1], cfg.pipEmptyR, "empty")
+  cfg.pipColorMode = "class"
+  T.eq(S.BarValues(cfg, 1, 10, 18, 4).pips[1][1], S.classColor[1], "class colour")
+  cfg.stackThresholdEnabled = true
+  T.eq(S.BarValues(cfg, 4, 10, 18, 4).pips[4][1], cfg.stackThresholdR, "threshold colour")
+end)

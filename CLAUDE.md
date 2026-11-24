@@ -30,6 +30,12 @@ a fixed 18 s total. Verified on video 2026-11-24, where this addon drained smoot
 The repo root is the addon folder (`ArcaneBlastBar.toc`). `tests/` is offline: run
 `& "$env:LOCALAPPDATA\Programs\LuaJIT\bin\luajit.exe" tests/run.lua` from the repo root.
 
+## Defaults
+
+Installing the addon is the player's opt-in, so its core display is on by default. **After the first public
+release**, anything new that shows or changes something for existing users defaults off (the spirit of EllesmereUI's
+"zero behavior change without opt-in" rule); bug fixes excepted. Until then (0.x, the user only) the user decides.
+
 ## Working conventions
 
 - Commit and push when a piece of work is done (remote `origin`, branch `main`).

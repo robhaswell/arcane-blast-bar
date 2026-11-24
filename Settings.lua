@@ -42,6 +42,17 @@ S.DEFAULTS = {
   showSpark = true,
   -- border
   borderSize = 0, borderR = 0, borderG = 0, borderB = 0, borderA = 1,
+  -- stack blocks beside the bar, like the Unit Frames class resource ("none" or "modern")
+  pipStyle = "modern",
+  pipPosition = "top",      -- top or bottom; on a vertical bar top means left and bottom right
+  pipSize = 0,              -- length of a block along the bar; 0 = fill the bar's length
+  pipHeight = 6,            -- thickness of a block
+  pipSpacing = 2,           -- gap between blocks
+  pipOffset = 2,            -- gap between the blocks and the bar
+  pipColorMode = "custom",  -- custom or class
+  pipR = 0.64, pipG = 0.25, pipB = 0.92, pipA = 1,
+  pipEmptyR = 0.2, pipEmptyG = 0.2, pipEmptyB = 0.2, pipEmptyA = 1,
+  pipBgR = 0.082, pipBgG = 0.082, pipBgB = 0.082, pipBgA = 1,
   -- visibility
   hideWhenInactive = true, onlyInCombat = false,
   -- position (when not anchored through EllesmereUI's Unlock Mode)
@@ -167,7 +178,58 @@ function S.FormatTime(sec, decimalThreshold)
   return string.format("%.1f", sec)
 end
 
--- What the bar shows for a state: fill range and value, fill colour, and the three texts.
+-- The Mage class colour, for blocks in class colour mode (Core.lua sets the game's value).
+S.classColor = { 0.25, 0.78, 0.92 }
+
+-- Where the stack blocks go. Returns nil when they are off, else the row's size (w, h), its
+-- anchor on the bar (point of the row, relPoint of the bar, x, y) and one rect per block
+-- (x, y from the row's bottom left, w, h). The row is centred on the bar's edge.
+function S.PipLayout(cfg, n)
+  if cfg.pipStyle == "none" or n < 1 then return nil end
+  local vertical = cfg.verticalOrientation
+  local length = vertical and cfg.height or cfg.width
+  local gap = math.max(0, cfg.pipSpacing or 0)
+  local thick = math.max(1, cfg.pipHeight or 1)
+  local block = cfg.pipSize or 0
+  if block <= 0 then
+    block = math.floor((length - (n - 1) * gap) / n)
+  end
+  if block < 1 then block = 1 end
+  local total = n * block + (n - 1) * gap
+  local off = cfg.pipOffset or 0
+  local L = { blocks = {} }
+  local before = cfg.pipPosition ~= "bottom" -- top, or left on a vertical bar
+  if vertical then
+    L.w, L.h = thick, total
+    if before then
+      L.point, L.relPoint, L.x, L.y = "RIGHT", "LEFT", -off, 0
+    else
+      L.point, L.relPoint, L.x, L.y = "LEFT", "RIGHT", off, 0
+    end
+  else
+    L.w, L.h = total, thick
+    if before then
+      L.point, L.relPoint, L.x, L.y = "BOTTOM", "TOP", 0, off
+    else
+      L.point, L.relPoint, L.x, L.y = "TOP", "BOTTOM", 0, -off
+    end
+  end
+  for i = 1, n do
+    -- Block 1 sits where the fill starts: left (bottom when vertical), or the far end with
+    -- reverse fill.
+    local slot = cfg.reverseFill and (n - i) or (i - 1)
+    local along = slot * (block + gap)
+    if vertical then
+      L.blocks[i] = { x = 0, y = along, w = thick, h = block }
+    else
+      L.blocks[i] = { x = along, y = 0, w = block, h = thick }
+    end
+  end
+  return L
+end
+
+-- What the bar shows for a state: fill range and value, fill colour, the three texts and
+-- the colour of each stack block.
 function S.BarValues(cfg, stacks, left, total, maxStacks)
   local v = {}
   if cfg.stackBasedBar then
@@ -175,10 +237,24 @@ function S.BarValues(cfg, stacks, left, total, maxStacks)
   else
     v.min, v.max, v.value = 0, total, left
   end
-  if cfg.stackThresholdEnabled and stacks > 0 and stacks >= (cfg.stackThreshold or maxStacks) then
+  local atThreshold = cfg.stackThresholdEnabled and stacks > 0 and stacks >= (cfg.stackThreshold or maxStacks)
+  if atThreshold then
     v.r, v.g, v.b, v.a = cfg.stackThresholdR, cfg.stackThresholdG, cfg.stackThresholdB, cfg.stackThresholdA
   else
     v.r, v.g, v.b, v.a = cfg.fillR, cfg.fillG, cfg.fillB, cfg.fillA
+  end
+  local filled
+  if atThreshold then
+    filled = { cfg.stackThresholdR, cfg.stackThresholdG, cfg.stackThresholdB, cfg.stackThresholdA }
+  elseif cfg.pipColorMode == "class" then
+    filled = { S.classColor[1], S.classColor[2], S.classColor[3], 1 }
+  else
+    filled = { cfg.pipR, cfg.pipG, cfg.pipB, cfg.pipA }
+  end
+  local empty = { cfg.pipEmptyR, cfg.pipEmptyG, cfg.pipEmptyB, cfg.pipEmptyA }
+  v.pips = {}
+  for i = 1, maxStacks do
+    v.pips[i] = (i <= stacks) and filled or empty
   end
   v.timer = stacks > 0 and S.FormatTime(left, cfg.timerDecimalThreshold) or ""
   v.stacks = stacks > 0 and tostring(stacks) or ""

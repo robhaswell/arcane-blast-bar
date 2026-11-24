@@ -7,6 +7,7 @@ bar, the way other classes see their resources.
   4, with dividers).
 - One stack shows as 1. The bar never jumps back to full when the game refreshes the aura on the 3rd and 4th
   stack, because the total is always 18 s from the first stack.
+- Four stack blocks beside the bar (above or below it, left or right when vertical), like a class resource.
 - It works in combat: each Arcane Blast cast adds a stack, and the aura corrects the count whenever the game lets
   addons read it.
 
@@ -15,7 +16,8 @@ bar, the way other classes see their resources.
 EllesmereUI is optional. With it installed, Arcane Blast Bar:
 
 - adds its own section to the EllesmereUI options with the same options as the Cooldown Manager's **Tracking
-  Bars** (size, texture, text positions and colours, strata, reverse fill, smooth bars, icon, visibility);
+  Bars** (size, texture, text positions and colours, strata, reverse fill, smooth bars, icon, visibility), the
+  Unit Frames **class resource** options for the stack blocks, and a live **preview** beside the options;
 - can **copy the look of a Tracking Bar preset, or of one of your Tracking Bars** (Copy Style From, then Apply to
   Bar). It only reads EllesmereUI's data and never changes it;
 - uses the Tracking Bars' font and EllesmereUI's bar textures;

@@ -2,7 +2,7 @@
 ## Title: Arcane Blast Bar
 ## Notes: Arcane Blast stacks and their 18 s window as a bar, with optional EllesmereUI styling.
 ## Author: Rob Haswell
-## Version: 0.1.0
+## Version: 0.2.0
 ## X-License: MIT
 ## OptionalDeps: EllesmereUI, EllesmereUICooldownManager
 ## SavedVariables: ArcaneBlastBarDB

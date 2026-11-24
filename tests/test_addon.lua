@@ -17,8 +17,18 @@ local function newObject(kind)
   o.HookScript = o.SetScript
   o.RegisterEvent = function(self, e) self.events[e] = true end
   o.RegisterUnitEvent = function(self, e) self.events[e] = true end
-  o.Show = function(self) self.shown = true end
-  o.Hide = function(self) self.shown = false end
+  o.Show = function(self)
+    local was = self.shown
+    self.shown = true
+    if not was and self.scripts.OnShow then self.scripts.OnShow(self) end
+  end
+  o.Hide = function(self)
+    local was = self.shown
+    self.shown = false
+    if was and self.scripts.OnHide then self.scripts.OnHide(self) end
+  end
+  o.SetParent = function(self, p) self.parent = p end
+  o.GetParent = function(self) return self.parent end
   o.SetShown = function(self, v) self.shown = v and true or false end
   o.IsShown = function(self) return self.shown end
   o.IsVisible = function(self) return self.shown end
@@ -216,23 +226,31 @@ T.test("EllesmereUI: every option reads and writes without errors", function()
   parent.shown = true
   local height = state.spec.modules[1].buildPage("Bar", parent, -10)
   T.eq(height > 0, true, "height")
-  T.eq(env.ns.Bar.frame.shown, true, "page previews the bar")
-  local n = 0
+  local n, disabled = 0, 0
+  local function exercise(c)
+    if c.disabled then c.disabled(); disabled = disabled + 1 end
+    if c.refreshAlpha then c.refreshAlpha() end
+    if c.onClick then c.onClick() end
+    if not c.getValue then return end
+    n = n + 1
+    local v = c.getValue()
+    if c.type == "slider" then c.setValue(c.max)
+    elseif c.type == "toggle" then c.setValue(not v)
+    elseif c.type == "dropdown" then c.setValue(c.order[#c.order])
+    else c.setValue(0.1, 0.2, 0.3, 0.4) end -- colour pickers and swatches
+  end
   for _, r in ipairs(state.rows) do
     for i = 1, 2 do
       local c = r[i]
       T.eq(r.header == nil and c == nil, false, "no nil half")
-      if c and c.getValue then
-        n = n + 1
-        local v = c.getValue()
-        if c.type == "slider" then c.setValue(c.max)
-        elseif c.type == "toggle" then c.setValue(not v)
-        elseif c.type == "dropdown" then c.setValue(c.order[#c.order])
-        elseif c.type == "colorpicker" then c.setValue(0.1, 0.2, 0.3, 0.4) end
+      if c then
+        exercise(c)
+        for _, sw in ipairs(c.swatches or {}) do exercise(sw) end
       end
     end
   end
-  T.eq(n >= 30, true, "options found: " .. n)
+  T.eq(n >= 40, true, "options found: " .. n)
+  T.eq(disabled >= 10, true, "options that grey out: " .. disabled)
   T.eq(ArcaneBlastBarDB.nameTextR, 0.1, "colour written")
   state.spec.modules[1].onModuleLeave()
   state.spec.modules[1].onReset()
@@ -287,5 +305,32 @@ T.test("stacks fill: a new window snaps to 1 instead of easing from the old coun
   T.eq(env.ns.Bar.frame.shown, false, "hidden")
   env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
   T.eq(bar.value, 1, "1 stack"); T.eq(lastInterp, nil, "snapped")
+  _G.print = realPrint
+end)
+
+T.test("EllesmereUI: the preview box follows the page header", function()
+  local state = { rows = {}, buttons = {} }
+  local created = {}
+  local env = boot({ eui = euiStub(state) })
+  local realCreate = CreateFrame
+  _G.CreateFrame = function(kind, name, parent)
+    local o = realCreate(kind, name, parent)
+    created[#created + 1] = o
+    return o
+  end
+  local header = newObject("frame"); header.shown = true
+  local h = state.spec.modules[1].getHeaderBuilder("Bar")(header)
+  T.eq(h, 0, "no header height")
+  -- the popout is the frame that runs the preview; it shows while the marker does
+  local popout
+  for _, o in ipairs(created) do if o.scripts.OnUpdate then popout = o end end
+  T.eq(popout.shown, true, "preview shown")
+  T.eq(env.ns.Bar.frame.shown, false, "the real bar stays hidden")
+  popout.scripts.OnUpdate(popout, 0.016)
+  ArcaneBlastBarDB.width = 300
+  env.ns.Refresh() -- restyles the preview too
+  state.spec.modules[1].onModuleLeave()
+  T.eq(popout.shown, false, "hidden on leaving")
+  _G.CreateFrame = realCreate
   _G.print = realPrint
 end)

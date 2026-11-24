@@ -15,7 +15,7 @@ function ns.Media.Font(fs, size)
   fs:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
 end
 
-local f -- the wrap frame (Bar.frame)
+local main -- the bar on screen (Bar.frame); the options preview builds its own with Bar.New
 
 local function newText(parent)
   local fs = parent:CreateFontString(nil, "OVERLAY")
@@ -23,10 +23,18 @@ local function newText(parent)
   return fs
 end
 
+-- The on-screen bar, built once.
 function Bar.Create()
-  if f then return f end
-  f = CreateFrame("Frame", "ArcaneBlastBarFrame", UIParent)
-  f:SetClampedToScreen(true)
+  if main then return main end
+  main = Bar.New("ArcaneBlastBarFrame", UIParent)
+  main:SetClampedToScreen(true)
+  Bar.frame = main
+  return main
+end
+
+-- Builds a bar: the frame, its fill, texts, icon, spark, dividers, border and stack blocks.
+function Bar.New(name, parent)
+  local f = CreateFrame("Frame", name, parent)
   f:Hide()
 
   f.bg = f:CreateTexture(nil, "BACKGROUND")
@@ -60,7 +68,15 @@ function Bar.Create()
   f.timerText = newText(f.overlay)
   f.stacksText = newText(f.overlay)
 
-  Bar.frame = f
+  -- Stack blocks: a row of squares beside the bar, like a class resource.
+  f.pips = CreateFrame("Frame", nil, f)
+  f.pips.bg = f.pips:CreateTexture(nil, "BACKGROUND")
+  f.pips.bg:SetAllPoints(f.pips)
+  f.pips.blocks = {}
+  for i = 1, 4 do
+    f.pips.blocks[i] = f.pips:CreateTexture(nil, "ARTWORK")
+  end
+
   return f
 end
 
@@ -85,9 +101,38 @@ local function placeText(fs, bar, pos, x, y)
   end
 end
 
+-- Lays out the stack blocks beside the bar (Settings.PipLayout does the maths).
+local function layoutPips(fr, cfg, maxStacks)
+  local p = fr.pips
+  local L = ns.Settings.PipLayout(cfg, maxStacks)
+  if not L then
+    p:Hide()
+    return
+  end
+  p:Show()
+  p:ClearAllPoints()
+  p:SetSize(L.w, L.h)
+  p:SetPoint(L.point, fr, L.relPoint, L.x, L.y)
+  p.bg:SetColorTexture(cfg.pipBgR, cfg.pipBgG, cfg.pipBgB, cfg.pipBgA)
+  local tex = ns.Media.Texture(cfg.texture)
+  for i, block in ipairs(p.blocks) do
+    block:ClearAllPoints()
+    local b = L.blocks[i]
+    if b then
+      block:SetTexture(tex)
+      block:SetSize(b.w, b.h)
+      block:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", b.x, b.y)
+      block:Show()
+    else
+      block:Hide()
+    end
+  end
+end
+
 -- Applies every style setting. Cheap enough to call on any settings change.
-function Bar.ApplyStyle(cfg, maxStacks)
-  local fr = Bar.Create()
+-- fr: the bar to style (the on-screen one when nil).
+function Bar.ApplyStyle(cfg, maxStacks, fr)
+  fr = fr or Bar.Create()
   local vertical = cfg.verticalOrientation
   local w, h = cfg.width, cfg.height
   fr:SetSize(w, h)
@@ -204,17 +249,20 @@ function Bar.ApplyStyle(cfg, maxStacks)
   placeText(fr.timerText, fr.bar, timerPos, cfg.timerX, cfg.timerY)
   placeText(fr.stacksText, fr.bar, cfg.stacksPosition, cfg.stacksX, cfg.stacksY)
 
+  layoutPips(fr, cfg, maxStacks)
+
   fr._lastMax, fr._lastStacks, fr._lastName = nil, nil, nil
 end
 
 -- Forgets the last drawn stack count, so the next draw snaps instead of easing from it.
-function Bar.Forget()
-  if f then f._lastStacks = nil end
+function Bar.Forget(fr)
+  fr = fr or main
+  if fr then fr._lastStacks = nil end
 end
 
--- Draws one state. v comes from Settings.BarValues.
-function Bar.Draw(cfg, v, stacks, defaultName)
-  local fr = f
+-- Draws one state. v comes from Settings.BarValues. fr: the bar (the on-screen one when nil).
+function Bar.Draw(cfg, v, stacks, defaultName, fr)
+  fr = fr or main
   if not fr then return end
   if fr._lastMax ~= v.max then
     fr.bar:SetMinMaxValues(v.min, v.max)
@@ -237,4 +285,10 @@ function Bar.Draw(cfg, v, stacks, defaultName)
     fr._lastName = name
   end
   fr.spark:SetShown(cfg.showSpark and stacks > 0 and v.value > v.min and v.value < v.max)
+  if fr.pips:IsShown() then
+    for i, block in ipairs(fr.pips.blocks) do
+      local c = v.pips[i]
+      if c then block:SetVertexColor(c[1], c[2], c[3], c[4]) end
+    end
+  end
 end

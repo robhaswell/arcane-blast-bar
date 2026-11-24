@@ -76,8 +76,108 @@ local function registerUnlock()
   ns.IsAnchoredElsewhere = function()
     return EUI.IsUnlockAnchored and EUI.IsUnlockAnchored(UNLOCK_KEY) and true or false
   end
-  ns.OnRefreshed = function()
+  table.insert(ns.refreshHooks, function()
     if EUI.PropagateAnchorChain then EUI.PropagateAnchorChain(UNLOCK_KEY) end
+  end)
+end
+
+-- Preview -------------------------------------------------------------------
+-- Like the Tracking Bars page: a "Preview" box docked to the left of the options, showing
+-- a copy of the bar at 3 stacks with its timer running. It follows a marker frame placed in
+-- our page header (the plugin API's slot for previews): EllesmereUI hides the header's
+-- children when the page or the panel goes away, and the box goes with them.
+
+local PAD, TITLE_H = 14, 26
+local popout, previewBar, marker
+
+local function previewExtents(cfg)
+  -- The bar plus its stack blocks: how far they reach past each edge of the bar.
+  local L = S.PipLayout(cfg, ns.Tracker.MAX_STACKS)
+  local l, r, t, b = 0, 0, 0, 0
+  if L then
+    local reach = (cfg.pipOffset or 0) + (cfg.verticalOrientation and L.w or L.h)
+    if cfg.verticalOrientation then
+      if cfg.pipPosition == "bottom" then r = reach else l = reach end
+    else
+      if cfg.pipPosition == "bottom" then b = reach else t = reach end
+    end
+  end
+  return l, r, t, b
+end
+
+local function layoutPreview()
+  if not popout then return end
+  local cfg = DB()
+  Bar.ApplyStyle(cfg, ns.Tracker.MAX_STACKS, previewBar)
+  local l, r, t, b = previewExtents(cfg)
+  local w = cfg.width + l + r + PAD * 2
+  local h = cfg.height + t + b + PAD * 2 + TITLE_H
+  -- Room for texts drawn above or below the bar.
+  if cfg.namePosition == "top" or cfg.timerPosition == "top" or cfg.stacksPosition == "top" then h = h + 14; t = t + 14 end
+  if cfg.namePosition == "bottom" or cfg.timerPosition == "bottom" or cfg.stacksPosition == "bottom" then h = h + 14 end
+  popout:SetSize(math.max(w, 160), h)
+  previewBar:ClearAllPoints()
+  previewBar:SetPoint("TOP", popout, "TOP", (l - r) / 2, -(TITLE_H + PAD + t))
+  previewBar:Show()
+end
+
+local function drawPreview()
+  local cfg = DB()
+  local stacks, left, total = ns.PreviewState(GetTime())
+  Bar.Draw(cfg, S.BarValues(cfg, stacks, left, total, ns.Tracker.MAX_STACKS), stacks, ns.DefaultName(), previewBar)
+end
+
+local function buildPopout()
+  if popout then return end
+  popout = CreateFrame("Frame", nil, UIParent)
+  popout:SetFrameStrata("FULLSCREEN_DIALOG")
+  popout:SetFrameLevel(10)
+  popout:SetClampedToScreen(true)
+  popout:Hide()
+  local bg = popout:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(0, 0, 0, 0.9)
+  local title = popout:CreateFontString(nil, "OVERLAY")
+  ns.Media.Font(title, 13)
+  title:SetPoint("TOP", popout, "TOP", 0, -7)
+  title:SetTextColor(1, 1, 1, 0.9)
+  title:SetText(EUI.L and EUI.L("Preview") or "Preview")
+  previewBar = Bar.New(nil, popout)
+  popout:SetScript("OnUpdate", drawPreview)
+  table.insert(ns.refreshHooks, function()
+    if popout:IsShown() then layoutPreview() end
+  end)
+end
+
+local function showPopout(anchor)
+  buildPopout()
+  layoutPreview()
+  popout:ClearAllPoints()
+  -- Right edge on the options' left edge, a little below the top of the page.
+  popout:SetPoint("TOPRIGHT", anchor, "BOTTOMLEFT", 0, -160)
+  popout:Show()
+  drawPreview()
+end
+
+local function hidePopout()
+  if popout then popout:Hide() end
+end
+
+local function headerBuilder()
+  return function(header)
+    if EUI.IsSearchPrebuild and EUI.IsSearchPrebuild() then return 0 end
+    if not marker then
+      marker = CreateFrame("Frame")
+      marker:SetSize(1, 1)
+      marker:SetScript("OnShow", function(self) showPopout(self:GetParent() or UIParent) end)
+      marker:SetScript("OnHide", hidePopout)
+    end
+    marker:SetParent(header)
+    marker:ClearAllPoints()
+    marker:SetPoint("TOPLEFT", header, "TOPLEFT")
+    marker:Hide()
+    marker:Show() -- fires OnShow (and so the preview) when the header is visible
+    return 0
   end
 end
 
@@ -89,6 +189,11 @@ local ICONS = { none = "None", left = "Left (Top)", right = "Right (Bottom)" }
 local ICON_ORDER = { "none", "left", "right" }
 local FILL = { time = "Time Left (18 s)", stacks = "Stacks (of 4)" }
 local FILL_ORDER = { "time", "stacks" }
+local PIP_STYLES = { none = "None", modern = "Modern" }
+local PIP_STYLE_ORDER = { "none", "modern" }
+local PIP_POS_H = { top = "Top", bottom = "Bottom" }
+local PIP_POS_V = { top = "Left", bottom = "Right" }
+local PIP_POS_ORDER = { "top", "bottom" }
 local STRATA_ORDER = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG" }
 local STRATA = { BACKGROUND = "Background", LOW = "Low", MEDIUM = "Medium", HIGH = "High", DIALOG = "Dialog" }
 
@@ -191,6 +296,21 @@ local function blank()
   return EUI.BlankRowCfg and EUI.BlankRowCfg() or { type = "spacer" }
 end
 
+-- Greys a row out, with the reason in its tooltip, while it has no effect.
+local function onlyWhen(cfg, isOff, why)
+  cfg.disabled = isOff
+  cfg.disabledTooltip = why
+  return cfg
+end
+
+local function stacksOnly(cfg)
+  return onlyWhen(cfg, function() return not DB().stackBasedBar end, "Only with Fill Shows: Stacks.")
+end
+
+local function pipsOnly(cfg)
+  return onlyWhen(cfg, function() return DB().pipStyle == "none" end, "Stack Blocks are off.")
+end
+
 local function row(W, parent, y, left, right)
   local _, h = W:DualRow(parent, y, left, right or blank())
   return y - h
@@ -204,16 +324,7 @@ end
 local function buildPage(_, parent, yOffset)
   local W = EUI.Widgets
   local y = yOffset
-  local prebuild = EUI.IsSearchPrebuild and EUI.IsSearchPrebuild()
-
-  -- Show the bar while this page is visible (a child frame hides with the page).
-  if not prebuild then
-    local probe = CreateFrame("Frame", nil, parent)
-    probe:SetSize(1, 1)
-    probe:SetScript("OnShow", function() ns.SetPreview("options", true) end)
-    probe:SetScript("OnHide", function() ns.SetPreview("options", false) end)
-    if parent:IsVisible() then ns.SetPreview("options", true) end
-  end
+  local vertical = DB().verticalOrientation
 
   y = header(W, parent, y, "PRESET STYLE")
   local srcValues, srcOrder = sourceChoices()
@@ -233,20 +344,65 @@ local function buildPage(_, parent, yOffset)
 
   y = header(W, parent, y, "BAR LAYOUT")
   y = row(W, parent, y, slider("Height", "height", 4, 80, 1), slider("Width", "width", 20, 600, 1))
-  y = row(W, parent, y, toggle("Vertical Orientation", "verticalOrientation"),
+  y = row(W, parent, y,
+    -- The stack blocks' position names follow the orientation: rebuild the page.
+    { type = "toggle", text = "Vertical Orientation",
+      getValue = function() return DB().verticalOrientation end,
+      setValue = function(v) DB().verticalOrientation = v and true or false; changed(); refreshPage() end },
     (function() local v, o = textureChoices(); return dropdown("Bar Texture", "texture", v, o) end)())
   y = row(W, parent, y, textPosition("Name Text", "namePosition", "showName"),
     textPosition("Duration Text", "timerPosition", "showTimer"))
   y = row(W, parent, y, textPosition("Stacks Text", "stacksPosition"),
     dropdown("Bar Strata", "strata", STRATA, STRATA_ORDER))
-  y = row(W, parent, y, toggle("Reverse Fill", "reverseFill"),
-    toggle("Smooth Bars", "smoothBars", "Ease the fill between stack counts (stacks fill)."))
   y = row(W, parent, y,
     { type = "dropdown", text = "Fill Shows", values = FILL, order = FILL_ORDER,
       tooltip = "Time Left: the fill empties over the 18 s from the first stack. Stacks: one quarter per stack.",
       getValue = function() return DB().stackBasedBar and "stacks" or "time" end,
-      setValue = function(v) DB().stackBasedBar = (v == "stacks"); changed() end },
-    toggle("Charge Hash Lines", "chargeHashLines", "Dividers between the four stacks (Stacks fill)."))
+      setValue = function(v) DB().stackBasedBar = (v == "stacks"); changed(); refreshPage() end },
+    toggle("Reverse Fill", "reverseFill"))
+  y = row(W, parent, y,
+    stacksOnly(toggle("Smooth Bars", "smoothBars", "Ease the fill from one stack count to the next.")),
+    stacksOnly(toggle("Charge Hash Lines", "chargeHashLines", "Dividers between the four stacks on the fill.")))
+
+  y = header(W, parent, y, "STACK BLOCKS")
+  y = row(W, parent, y,
+    { type = "dropdown", text = "Enable Stack Blocks", values = PIP_STYLES, order = PIP_STYLE_ORDER,
+      tooltip = "Four blocks beside the bar, one lit per stack, like the Unit Frames class resource.",
+      getValue = function() return DB().pipStyle end,
+      setValue = function(v) DB().pipStyle = v; changed(); refreshPage() end },
+    pipsOnly({ type = "multiSwatch", text = "Fill Color", swatches = {
+      { tooltip = "Empty Block Color", hasAlpha = true,
+        getValue = function() local c = DB(); return c.pipEmptyR, c.pipEmptyG, c.pipEmptyB, c.pipEmptyA end,
+        setValue = function(r, g, b, a)
+          local c = DB(); c.pipEmptyR, c.pipEmptyG, c.pipEmptyB = r, g, b
+          if a then c.pipEmptyA = a end
+          changed()
+        end },
+      { tooltip = "Custom Colored",
+        getValue = function() local c = DB(); return c.pipR, c.pipG, c.pipB, 1 end,
+        setValue = function(r, g, b)
+          local c = DB(); c.pipR, c.pipG, c.pipB = r, g, b; c.pipColorMode = "custom"
+          changed(); refreshPage()
+        end,
+        refreshAlpha = function() return DB().pipColorMode == "class" and 0.3 or 1 end },
+      { tooltip = "Class Colored",
+        getValue = function() local cc = S.classColor; return cc[1], cc[2], cc[3], 1 end,
+        setValue = function() end,
+        onClick = function() DB().pipColorMode = "class"; changed(); refreshPage() end,
+        refreshAlpha = function() return DB().pipColorMode == "class" and 1 or 0.3 end },
+    } }))
+  y = row(W, parent, y,
+    pipsOnly({ type = "dropdown", text = "Position",
+      values = vertical and PIP_POS_V or PIP_POS_H, order = PIP_POS_ORDER,
+      getValue = function() return DB().pipPosition end,
+      setValue = function(v) DB().pipPosition = v; changed() end }),
+    pipsOnly(slider("Size", "pipSize", 0, 150, 1, "The length of each block. 0 fills the bar's length.")))
+  y = row(W, parent, y,
+    pipsOnly(slider("Bar Spacing", "pipSpacing", 0, 20, 1, "The gap between the blocks.")),
+    pipsOnly(color("Background Color", "pipBg", true)))
+  y = row(W, parent, y,
+    pipsOnly(slider("Distance From Bar", "pipOffset", -20, 40, 1, "The gap between the blocks and the bar.")),
+    pipsOnly(slider("Block Height", "pipHeight", 1, 40, 1, "The thickness of each block.")))
 
   y = header(W, parent, y, "TEXT")
   y = row(W, parent, y, color("Name Text Color", "nameText", true), slider("Name Text Size", "nameSize", 6, 32, 1))
@@ -259,7 +415,8 @@ local function buildPage(_, parent, yOffset)
   y = row(W, parent, y, color("Fill Color", "fill", true), color("Background Color", "bg", true))
   y = row(W, parent, y, toggle("Stack Color", "stackThresholdEnabled", "Change the fill colour at a stack count."),
     color("Stack Color At Threshold", "stackThreshold", true))
-  y = row(W, parent, y, slider("Stack Threshold", "stackThreshold", 1, 4, 1), color("Hash Line Color", "chargeHashLine", true))
+  y = row(W, parent, y, slider("Stack Threshold", "stackThreshold", 1, 4, 1),
+    stacksOnly(color("Hash Line Color", "chargeHashLine", true)))
 
   y = header(W, parent, y, "DISPLAY")
   y = row(W, parent, y, toggle("Hide When Inactive", "hideWhenInactive"), toggle("Only In Combat", "onlyInCombat"))
@@ -282,8 +439,8 @@ local function registerPlugin()
         description = "Arcane Blast stacks and their 18 s window, styled like a Tracking Bar.",
         pages = { "Bar" },
         buildPage = buildPage,
-        onPageCacheRestore = function() ns.SetPreview("options", true) end,
-        onModuleLeave = function() ns.SetPreview("options", false) end,
+        getHeaderBuilder = headerBuilder,
+        onModuleLeave = hidePopout,
         onReset = function()
           S.Reset(DB())
           changed()

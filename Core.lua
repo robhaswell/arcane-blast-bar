@@ -22,6 +22,7 @@ end
 local function now() return GetTime() end
 
 function ns.DB() return ArcaneBlastBarDB end
+ns.refreshHooks = {} -- run after every restyle (EllesmereUI anchor chain, options preview)
 function ns.IsMage() return isMage end
 
 local function previewOn()
@@ -33,6 +34,9 @@ local function previewState(t)
   local left = Tracker.DURATION - (t % Tracker.DURATION)
   return 3, left, Tracker.DURATION
 end
+
+ns.PreviewState = previewState
+function ns.DefaultName() return defaultName end
 
 local textElapsed = 0
 local function render(force)
@@ -110,7 +114,7 @@ function ns.Refresh()
   if not cfg then return end
   Bar.ApplyStyle(cfg, Tracker.MAX_STACKS)
   render(true)
-  if ns.OnRefreshed then ns.OnRefreshed() end
+  for _, fn in ipairs(ns.refreshHooks) do fn() end
 end
 
 local function readAura()
@@ -200,6 +204,8 @@ function handlers.PLAYER_LOGIN()
   ArcaneBlastBarDB = S.InitDB(ArcaneBlastBarDB)
   local _, class = UnitClass("player")
   isMage = class == "MAGE"
+  local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS.MAGE
+  if cc then S.classColor = { cc.r, cc.g, cc.b } end
   resolveName()
   Bar.Create()
   if ns.Integrate then ns.Integrate() end
