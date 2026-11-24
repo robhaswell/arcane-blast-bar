@@ -4,6 +4,7 @@
 ## Author: Rob Haswell
 ## Version: 1.0.0
 ## X-License: MIT
+## X-Curse-Project-ID: 1828428
 ## OptionalDeps: EllesmereUI, EllesmereUICooldownManager
 ## SavedVariables: ArcaneBlastBarDB
 ## IconTexture: Interface\Icons\Spell_Arcane_Blast
