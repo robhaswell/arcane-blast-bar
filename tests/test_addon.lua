@@ -58,10 +58,16 @@ local function setupGame(env)
   _G.UnitClass = function() return "Mage", env.class end
   _G.UnitAffectingCombat = function() return env.combat end
   _G.issecretvalue = function(v) return v == env.SECRET end
-  _G.C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
-    T.eq(id, 400573, "aura id")
-    return env.aura
-  end }
+  _G.C_UnitAuras = {
+    GetPlayerAuraBySpellID = function(id)
+      T.eq(id, 400573, "aura id")
+      return env.aura
+    end,
+    GetAuraDataByAuraInstanceID = function(unit, id)
+      T.eq(unit, "player", "by-ID unit")
+      return env.byID and env.byID[id]
+    end,
+  }
   _G.C_Spell = {
     GetSpellName = function(id) return env.names[id] end,
     GetSpellTexture = function() return 135735 end,
@@ -71,12 +77,14 @@ local function setupGame(env)
   _G.Enum = { StatusBarInterpolation = { ExponentialEaseOut = 1 } }
   _G.SlashCmdList = {}
   _G.ArcaneBlastBarDB = nil
+  _G.ArcaneBlastBarDebug = nil
+  _G.date = os.date
   _G.EllesmereUI = nil
   _G.EllesmereUIDB = nil
   _G.print = function(...) env.printed[#env.printed + 1] = table.concat({ ... }, " ") end
 end
 
-local FILES = { "Tracker.lua", "Settings.lua", "Bar.lua", "Core.lua", "EllesmereUIPlugin.lua" }
+local FILES = { "Tracker.lua", "Settings.lua", "Bar.lua", "Debug.lua", "Core.lua", "EllesmereUIPlugin.lua" }
 
 local function boot(opts)
   local env = { now = 1000, class = opts.class or "MAGE", combat = false, names = { [400574] = "Arcane Blast", [1239700] = "Arcane Blast", [133] = "Fireball" }, SECRET = {}, printed = {} }
@@ -407,5 +415,67 @@ T.test("EllesmereUI: resets rebuild the page; a hidden preview catches up when s
   holder:Show()
   T.eq(resized, 50 + 8 + 32, "shown again: laid out and the header resized")
   _G.CreateFrame = realCreate
+  _G.print = realPrint
+end)
+
+T.test("debug log: off by default, records casts and aura payloads, never formats a secret", function()
+  local env = boot({})
+  T.eq(env.ns.Debug.enabled, false, "off by default")
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+  T.eq(#ArcaneBlastBarDebug.lines, 0, "nothing logged while off")
+
+  SlashCmdList.ARCANEBLASTBAR("debug")
+  T.eq(ArcaneBlastBarDebug.on, true, "switched on and saved")
+  local S = env.SECRET
+  -- Out of combat: the aura is readable, so its instance ID becomes known.
+  env.aura = { applications = 2, expirationTime = 1018, duration = 18, auraInstanceID = 77 }
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+  env.runTimers()
+  env.fire("PLAYER_REGEN_DISABLED")
+  env.combat = true
+  -- In combat: a secret read, a payload with a hidden spell, a known removal, and a locked payload.
+  env.aura = { applications = S, expirationTime = S, duration = S, auraInstanceID = S }
+  env.byID = { [77] = { spellId = 400573, applications = S } }
+  env.now = 1005
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+  env.fire("UNIT_AURA", "player", { isFullUpdate = false, removedAuraInstanceIDs = { 77, S },
+    addedAuras = { { spellId = S, auraInstanceID = 78, applications = S, expirationTime = S, duration = S },
+                   { spellId = 1459, auraInstanceID = 5 }, S } })
+  env.fire("UNIT_AURA", "player", S)
+  env.runTimers()
+
+  local text = table.concat(ArcaneBlastBarDebug.lines, "\n")
+  local function has(pat, what) T.eq(text:find(pat) ~= nil, true, what .. " in:\n" .. text) end
+  has("== session", "session header")
+  has("CAST 400574 combat=0 | before 1, model 2", "out-of-combat cast")
+  has("next frame read id=77 n=2 exp=1018 dur=18 byID%(77%)=nil | model 2", "readable read")
+  has("aura read id=S n=S exp=S dur=S byID%(77%)=sp:400573 n:S", "lookup by instance ID")
+  has("combat on", "combat start")
+  has("CAST 400574 combat=1", "in-combat cast")
+  has("rem=%[77%*,S%]", "known instance ID marked, secret ID hidden")
+  has("add=%[{sp=S id=78 n=S exp=S dur=S} S %+1 other%]", "hidden-spell aura shown, other spells counted")
+  has("UNIT_AURA combat=1 info=S", "locked payload")
+  has("read id=S n=S exp=S dur=S", "secret read")
+  T.eq(text:find("table:") == nil, true, "no secret was formatted")
+
+  SlashCmdList.ARCANEBLASTBAR("debug")
+  T.eq(ArcaneBlastBarDebug.on, false, "switched off")
+  local n = #ArcaneBlastBarDebug.lines
+  env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+  T.eq(#ArcaneBlastBarDebug.lines, n, "nothing more while off")
+  SlashCmdList.ARCANEBLASTBAR("debug clear")
+  T.eq(#ArcaneBlastBarDebug.lines, 0, "cleared")
+  _G.print = realPrint
+end)
+
+T.test("debug log: out of combat, unrelated aura events are skipped and the log is capped", function()
+  local env = boot({})
+  SlashCmdList.ARCANEBLASTBAR("debug")
+  local n = #ArcaneBlastBarDebug.lines
+  env.now = 2000
+  env.fire("UNIT_AURA", "player", { isFullUpdate = false, addedAuras = { { spellId = 1459, auraInstanceID = 5 } } })
+  T.eq(#ArcaneBlastBarDebug.lines, n, "an unrelated buff out of combat is not logged")
+  for _ = 1, 6000 do env.ns.Debug.Event("x", env.ns.tracker, env.now) end
+  T.eq(#ArcaneBlastBarDebug.lines <= 5000, true, "capped")
   _G.print = realPrint
 end)

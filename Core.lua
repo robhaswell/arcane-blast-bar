@@ -2,7 +2,7 @@
 -- Game API calls run on the main thread only (events, OnUpdate, C_Timer); no coroutines.
 local ADDON, ns = ...
 
-local Tracker, S, Bar = ns.Tracker, ns.Settings, ns.Bar
+local Tracker, S, Bar, Debug = ns.Tracker, ns.Settings, ns.Bar, ns.Debug
 
 local core = CreateFrame("Frame")
 ns.core = core
@@ -58,7 +58,10 @@ local function render(force)
   if not fr then return end
   local t = now()
   local preview = previewOn()
-  if not preview and tracker:Expire(t) then force = true end
+  if not preview and tracker:Expire(t) then
+    force = true
+    if Debug.enabled then Debug.Event("model expired", tracker, t) end
+  end
   local stacks, left, total
   if preview then
     stacks, left, total = previewState(t)
@@ -129,17 +132,19 @@ function ns.Refresh()
   for _, fn in ipairs(ns.refreshHooks) do fn() end
 end
 
-local function readAura()
+-- tag: when set and the debug log is on, the read is logged under that name.
+local function readAura(tag)
   if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return end
   local aura = C_UnitAuras.GetPlayerAuraBySpellID(Tracker.AURA_ID)
   tracker:Reconcile(now(), aura, inCombat, isSecret)
+  if tag and Debug.enabled then Debug.AuraRead(tag, aura, tracker, now()) end
 end
 
 local function reconcileSoon()
   -- The aura changes in the same instant as the cast; read it on the next frame so a
   -- cast counted after an aura read is corrected by the read that follows.
   C_Timer.After(0, function()
-    readAura()
+    readAura("next frame")
     render(true)
   end)
 end
@@ -170,36 +175,41 @@ local handlers = {}
 
 function handlers.UNIT_SPELLCAST_SUCCEEDED(unit, _, spellID)
   if unit ~= "player" or not isArcaneBlast(spellID) then return end
+  local before = tracker.stacks
   tracker:OnCast(now())
+  if Debug.enabled then Debug.Cast(spellID, before, inCombat, tracker, now()) end
   render(true)
   reconcileSoon()
 end
 
-function handlers.UNIT_AURA(unit)
+function handlers.UNIT_AURA(unit, info)
   if unit ~= "player" then return end
-  readAura()
+  readAura(Debug.enabled and Debug.AuraEvent(info, inCombat, now()) and "aura" or nil)
   render(true)
 end
 
 function handlers.PLAYER_REGEN_DISABLED()
   inCombat = true
+  if Debug.enabled then Debug.Event("combat on", tracker, now()) end
   render(true)
 end
 
 function handlers.PLAYER_REGEN_ENABLED()
   inCombat = false
-  readAura()
+  if Debug.enabled then Debug.Event("combat off", tracker, now()) end
+  readAura("combat off")
   render(true)
 end
 
 function handlers.PLAYER_DEAD()
   tracker:Clear()
+  if Debug.enabled then Debug.Event("dead", tracker, now()) end
   render(true)
 end
 
 function handlers.PLAYER_ENTERING_WORLD()
   inCombat = UnitAffectingCombat("player") and true or false
-  readAura()
+  readAura("entering world")
   render(true)
 end
 
@@ -214,6 +224,7 @@ end
 
 function handlers.PLAYER_LOGIN()
   ArcaneBlastBarDB = S.InitDB(ArcaneBlastBarDB)
+  Debug.Init()
   local _, class = UnitClass("player")
   isMage = class == "MAGE"
   local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS.MAGE
@@ -265,12 +276,20 @@ SlashCmdList.ARCANEBLASTBAR = function(msg)
     setDraggable(false)
   elseif msg == "preview" then
     ns.SetPreview("slash", not previewOwners.slash)
+  elseif msg == "debug" then
+    Debug.SetEnabled(not Debug.enabled)
+    print(Debug.enabled
+      and "Arcane Blast Bar: debug log on. It is saved to disk on /reload or logout (/abb debug again to stop)."
+      or "Arcane Blast Bar: debug log off (" .. Debug.Count() .. " lines kept; /abb debug clear empties it).")
+  elseif msg == "debug clear" then
+    Debug.Clear()
+    print("Arcane Blast Bar: debug log cleared.")
   elseif msg == "reset" then
     ns.ResetAll()
     print("Arcane Blast Bar: settings reset.")
   elseif ns.OpenOptions and ns.OpenOptions() then
     -- opened EllesmereUI's options on our section
   else
-    print("Arcane Blast Bar: /abb unlock | lock | preview | reset")
+    print("Arcane Blast Bar: /abb unlock | lock | preview | reset | debug")
   end
 end

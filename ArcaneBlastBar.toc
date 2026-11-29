@@ -6,11 +6,12 @@
 ## X-License: MIT
 ## X-Curse-Project-ID: 1828428
 ## OptionalDeps: EllesmereUI, EllesmereUICooldownManager
-## SavedVariables: ArcaneBlastBarDB
+## SavedVariables: ArcaneBlastBarDB, ArcaneBlastBarDebug
 ## IconTexture: Interface\Icons\Spell_Arcane_Blast
 
 Tracker.lua
 Settings.lua
 Bar.lua
+Debug.lua
 Core.lua
 EllesmereUIPlugin.lua
