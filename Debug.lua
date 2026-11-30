@@ -42,7 +42,7 @@ local function show(v)
 end
 
 local function remember(id)
-  if id ~= nil and not isSecret(id) then known[id] = true end
+  if not isSecret(id) and id ~= nil then known[id] = true end
 end
 
 -- A payload list that can't be read: S when the list itself is secret, L when it is locked.
@@ -51,6 +51,7 @@ local function hidden(list)
 end
 
 local function log(fmt, ...)
+  if not store then Debug.Init() end
   local lines = store.lines
   lines[#lines + 1] = string.format("%.3f %s ", GetTime(), date("%H:%M:%S")) .. string.format(fmt, ...)
   if #lines > MAX_LINES then
@@ -80,12 +81,14 @@ function Debug.Init()
 end
 
 function Debug.SetEnabled(on)
+  if not store then Debug.Init() end
   store.on = on and true or false
   Debug.enabled = store.on
   if on then header() else log("== off") end
 end
 
 function Debug.Clear()
+  if not store then Debug.Init() end
   store.lines = {}
   if Debug.enabled then header() end
 end
@@ -104,6 +107,7 @@ end
 
 -- IDs in a removed/updated list, as #count:ids; * marks one known to carry the stack aura.
 local function idList(list)
+  if isSecret(list) then return "S", true end
   if list == nil then return nil, false end
   if not readable(list) then return hidden(list), true end
   local out, hit = {}, false
@@ -118,6 +122,7 @@ end
 
 -- Added auras: the stack aura, and any whose spell is hidden (it may be ours); others counted.
 local function addedList(list)
+  if isSecret(list) then return "S", true end
   if list == nil then return nil, false end
   if not readable(list) then return hidden(list), true end
   local out, hit, other = {}, false, 0
@@ -146,7 +151,9 @@ end
 -- A player UNIT_AURA. Returns true when it was logged (the read that follows is logged too).
 function Debug.AuraEvent(info, inCombat, now)
   local line, hit
-  if info == nil then
+  if isSecret(info) then
+    line, hit = "info=S", true
+  elseif info == nil then
     line, hit = "info=nil", false
   elseif not readable(info) then
     line, hit = "info=" .. hidden(info), true
@@ -172,7 +179,9 @@ end
 -- accessed when secret while tainted", so this doesn't.)
 function Debug.AuraRead(tag, aura, tracker, now)
   local s
-  if aura == nil then
+  if isSecret(aura) then
+    s = "S"
+  elseif aura == nil then
     s = "nil"
   elseif not readable(aura) then
     s = "S"

@@ -41,10 +41,16 @@ end
 -- as the client saw it ran 17.90-18.13 s), so the cast count can't tell "one more stack" from "a
 -- fresh stack 1" there (2026-11-29 21:56:30: a cast at 17.948 s started a fresh aura and the bar
 -- ran a stack behind for the whole next window). The aura is hidden in combat, but the shape of
--- the player's UNIT_AURA in the cast's frame is not: a stack added shows as an updated aura, a
--- fresh aura as an added one with nothing updated (/abb debug log 2026-11-29, 7 of 7 casts).
-Tracker.EDGE = 0.25      -- seconds either side of the window's end in which a cast is ambiguous
-Tracker.SAME_FRAME = 0.1 -- how long after a cast its aura event may arrive
+-- the player's UNIT_AURA payloads in the cast's frame is not: a stack added shows as an updated
+-- aura, a fresh aura as an added one with nothing updated (/abb debug log 2026-11-29, 7 of 7
+-- casts; casts that stacked sometimes had an unrelated aura added too, so "added" alone doesn't
+-- mean fresh). The payloads cover every player aura, so another aura updated in the very frame of
+-- a fresh cast at the window's end would be misread as a stack; only edge casts are judged, which
+-- keeps that rare.
+--
+-- The cast's frame is judged as a whole on the next frame (SettleEdge), so the order of the cast
+-- and its aura events within the frame doesn't matter, and later events don't count.
+Tracker.EDGE = 0.25 -- seconds either side of the window's end in which a cast is ambiguous
 
 function Tracker:Clear()
   self.stacks = 0
@@ -54,11 +60,12 @@ function Tracker:Clear()
 end
 
 -- Drops the stacks once the window has run out. Returns true when that changed anything.
+-- An edge cast waiting to be settled stays pending: the window can end before the next frame.
 function Tracker:Expire(now)
   if self.expires and now >= self.expires then
-    local ended = self.expires
+    local ended, edge = self.expires, self.edge
     self:Clear()
-    self.endedAt = ended
+    self.endedAt, self.edge = ended, edge
     return true
   end
   return false
@@ -79,35 +86,37 @@ function Tracker:OnCast(now)
   elseif self.stacks < self.maxStacks then
     self.stacks = self.stacks + 1
   end
-  -- The aura event can come first in the frame (GetTime is the same throughout a frame).
-  local shape = self.lastShape
-  if self.edge and shape and shape.at == now then self:resolveEdge(shape.updated, shape.added) end
 end
 
--- Settles an ambiguous cast. Returns what it decided, for the debug log.
-function Tracker:resolveEdge(updated, added)
-  local e = self.edge
+-- In combat: which parts of a player UNIT_AURA payload were present. updated: some aura was
+-- updated in place; added: some aura was added. Payloads in the same frame (same GetTime) add up.
+function Tracker:OnAuraShape(now, updated, added)
+  local f = self.frameShape
+  if not f or f.at ~= now then
+    f = { at = now, updated = false, added = false }
+    self.frameShape = f
+  end
+  f.updated = f.updated or updated and true or false
+  f.added = f.added or added and true or false
+end
+
+-- On the frame after a cast: settles an ambiguous cast from its frame's aura payloads. Returns
+-- what it decided (for the debug log), or nil when there was nothing to settle.
+function Tracker:SettleEdge()
+  local e, f = self.edge, self.frameShape
+  if not e then return nil end
   self.edge = nil
-  if e.countedFresh and updated then
+  if not (f and f.at == e.at) then return "no aura event in the cast's frame: model kept" end
+  if e.countedFresh and f.updated then
     -- It stacked onto the window that is ending: the stacks fall off with it.
     self:Clear()
     return "stacked on an ending window: cleared"
-  elseif not e.countedFresh and added and not updated then
+  elseif not e.countedFresh and f.added and not f.updated then
     self.stacks = 1
     self.expires = e.at + self.duration
     return "fresh aura: 1 stack, new window"
   end
   return "model kept"
-end
-
--- In combat: which parts of a player UNIT_AURA payload were present. updated: some aura was
--- updated in place; added: some aura was added. Only settles a cast at the window's end.
-function Tracker:OnAuraShape(now, updated, added)
-  self.lastShape = { at = now, updated = updated, added = added }
-  local e = self.edge
-  if e and now >= e.at and now - e.at <= Tracker.SAME_FRAME then
-    return self:resolveEdge(updated, added)
-  end
 end
 
 -- present: the aura is up. applications: its stack count (a stackable aura at one stack may

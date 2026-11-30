@@ -154,7 +154,7 @@ end
 -- updated, added: whether the payload updated some aura in place, added some aura. nil when the
 -- payload itself can't be read.
 local function auraShape(info)
-  if info == nil or isSecret(info) or type(info) ~= "table" then return nil end
+  if isSecret(info) or type(info) ~= "table" then return nil end
   if canaccesstable and not canaccesstable(info) then return nil end
   return present(info.updatedAuraInstanceIDs), present(info.addedAuras)
 end
@@ -162,8 +162,12 @@ end
 local function reconcileSoon()
   -- The aura changes in the same instant as the cast; read it on the next frame so a
   -- cast counted after an aura read is corrected by the read that follows.
+  -- An unreadable aura (combat) leaves a cast at the window's end to its frame's aura payloads.
   C_Timer.After(0, function()
-    readAura("next frame")
+    if not readAura("next frame") then
+      local verdict = tracker:SettleEdge()
+      if verdict and Debug.enabled then Debug.Event("EDGE " .. verdict, tracker, now()) end
+    end
     render(true)
   end)
 end
@@ -206,10 +210,7 @@ function handlers.UNIT_AURA(unit, info)
   local logged = Debug.enabled and Debug.AuraEvent(info, inCombat, now())
   if not readAura(logged and "aura" or nil) then
     local updated, added = auraShape(info)
-    if updated ~= nil then
-      local verdict = tracker:OnAuraShape(now(), updated, added)
-      if verdict and Debug.enabled then Debug.Event("EDGE " .. verdict, tracker, now()) end
-    end
+    if updated ~= nil then tracker:OnAuraShape(now(), updated, added) end
   end
   render(true)
 end
@@ -316,6 +317,6 @@ SlashCmdList.ARCANEBLASTBAR = function(msg)
   elseif ns.OpenOptions and ns.OpenOptions() then
     -- opened EllesmereUI's options on our section
   else
-    print("Arcane Blast Bar: /abb unlock | lock | preview | reset | debug")
+    print("Arcane Blast Bar: /abb unlock | lock | preview | reset | debug | debug clear")
   end
 end

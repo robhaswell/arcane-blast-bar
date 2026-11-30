@@ -30,7 +30,8 @@ This is an independent addon, not part of EllesmereUI, and uses only EllesmereUI
 `/abb unlock` to drag the bar, `/abb lock` to fix it, `/abb preview` to show a sample, `/abb reset` to restore the
 defaults.
 
-`/abb debug` turns on a diagnostic log (saved with the addon's settings on /reload or logout) for bug reports.
+`/abb debug` turns on a diagnostic log (saved with the addon's settings on /reload or logout) for bug reports;
+`/abb debug clear` empties it.
 
 ## Development
 
