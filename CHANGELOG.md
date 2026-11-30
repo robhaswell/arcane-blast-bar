@@ -1,12 +1,12 @@
 # Arcane Blast Bar
 
-## Unreleased
+## 1.0.1
 
 - Fixed: an Arcane Blast that landed in the last moment of the 18-second window could start a new stack 1
   while the bar counted it as one more stack; the bar then ran a stack behind (and a little late) for the next
   window.
 - `/abb debug` writes a diagnostic log to the addon's saved variables (off by default), to help with bug
-  reports.
+  reports; `/abb debug clear` empties it.
 
 ## 1.0.0
 
