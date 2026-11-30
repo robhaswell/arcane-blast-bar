@@ -21,7 +21,6 @@ local RECENT_CAST = 1 -- seconds after a cast in which every player aura event i
 
 local store       -- the SavedVariable table
 local known = {}  -- aura instance IDs seen carrying the stack aura (never secret ones)
-local lastKnownID
 local lastCast = -math.huge
 
 local function isSecret(v)
@@ -43,10 +42,12 @@ local function show(v)
 end
 
 local function remember(id)
-  if id ~= nil and not isSecret(id) then
-    known[id] = true
-    lastKnownID = id
-  end
+  if id ~= nil and not isSecret(id) then known[id] = true end
+end
+
+-- A payload list that can't be read: S when the list itself is secret, L when it is locked.
+local function hidden(list)
+  return isSecret(list) and "S" or "L"
 end
 
 local function log(fmt, ...)
@@ -97,13 +98,14 @@ end
 
 function Debug.Cast(spellID, before, inCombat, tracker, now)
   lastCast = now
-  log("CAST %s combat=%s | before %d, %s", show(spellID), inCombat and 1 or 0, before, model(tracker, now))
+  log("CAST %s combat=%s | before %d, %s%s", show(spellID), inCombat and 1 or 0, before, model(tracker, now),
+    tracker.edge and (tracker.edge.countedFresh and " edge:counted fresh" or " edge:counted stack") or "")
 end
 
--- IDs in a removed/updated list; * marks one known to carry the stack aura.
+-- IDs in a removed/updated list, as #count:ids; * marks one known to carry the stack aura.
 local function idList(list)
   if list == nil then return nil, false end
-  if not readable(list) then return "S", true end
+  if not readable(list) then return hidden(list), true end
   local out, hit = {}, false
   for i = 1, #list do
     local id = list[i]
@@ -111,13 +113,13 @@ local function idList(list)
     if not isSecret(id) and known[id] then s, hit = s .. "*", true end
     out[#out + 1] = s
   end
-  return table.concat(out, ","), hit
+  return "#" .. #list .. ":" .. table.concat(out, ","), hit
 end
 
 -- Added auras: the stack aura, and any whose spell is hidden (it may be ours); others counted.
 local function addedList(list)
   if list == nil then return nil, false end
-  if not readable(list) then return "S", true end
+  if not readable(list) then return hidden(list), true end
   local out, hit, other = {}, false, 0
   for i = 1, #list do
     local a = list[i]
@@ -138,7 +140,7 @@ local function addedList(list)
     end
   end
   if other > 0 then out[#out + 1] = "+" .. other .. " other" end
-  return table.concat(out, " "), hit
+  return "#" .. #list .. ":" .. table.concat(out, " "), hit
 end
 
 -- A player UNIT_AURA. Returns true when it was logged (the read that follows is logged too).
@@ -147,7 +149,7 @@ function Debug.AuraEvent(info, inCombat, now)
   if info == nil then
     line, hit = "info=nil", false
   elseif not readable(info) then
-    line, hit = "info=S", true
+    line, hit = "info=" .. hidden(info), true
   else
     local added, h1 = addedList(info.addedAuras)
     local updated, h2 = idList(info.updatedAuraInstanceIDs)
@@ -165,8 +167,9 @@ function Debug.AuraEvent(info, inCombat, now)
   return true
 end
 
--- A read of the stack aura (GetPlayerAuraBySpellID), after the model has taken it in. Also
--- looks the last known instance ID up directly, in case that path is readable when the other isn't.
+-- A read of the stack aura (GetPlayerAuraBySpellID), after the model has taken it in. (In combat it
+-- answers nil. Looking the aura up by instance ID instead raises an error there: "Auras cannot be
+-- accessed when secret while tainted", so this doesn't.)
 function Debug.AuraRead(tag, aura, tracker, now)
   local s
   if aura == nil then
@@ -178,18 +181,7 @@ function Debug.AuraRead(tag, aura, tracker, now)
     s = string.format("id=%s n=%s exp=%s dur=%s", show(aura.auraInstanceID), show(aura.applications),
       show(aura.expirationTime), show(aura.duration))
   end
-  local byID = ""
-  if lastKnownID and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID then
-    local a = C_UnitAuras.GetAuraDataByAuraInstanceID("player", lastKnownID)
-    if a == nil then
-      byID = string.format(" byID(%s)=nil", show(lastKnownID))
-    elseif not readable(a) then
-      byID = string.format(" byID(%s)=S", show(lastKnownID))
-    else
-      byID = string.format(" byID(%s)=sp:%s n:%s", show(lastKnownID), show(a.spellId), show(a.applications))
-    end
-  end
-  log("%s read %s%s | %s", tag, s, byID, model(tracker, now))
+  log("%s read %s | %s", tag, s, model(tracker, now))
 end
 
 return Debug

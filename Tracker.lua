@@ -9,10 +9,12 @@
 --     left. A bar that uses the aura's own duration jumps back to full there, so this model
 --     always uses a fixed 18 s total.
 --
--- Two sources feed the model:
---   OnCast(now)    a successful Arcane Blast cast (always available);
---   OnAura(...)    the aura itself, when the client lets us read it (it may be secret in
---                  combat); when it is readable it is the truth and corrects the cast count.
+-- Three sources feed the model:
+--   OnCast(now)       a successful Arcane Blast cast (always available);
+--   OnAura(...)       the aura itself, when the client lets us read it (out of combat); when it
+--                     is readable it is the truth and corrects the cast count;
+--   OnAuraShape(...)  in combat, which parts of a player UNIT_AURA payload are present (their
+--                     contents are secret): settles a cast at the very end of the window.
 
 local _, ns = ...
 ns = ns or {}
@@ -34,15 +36,29 @@ function Tracker.New(duration, maxStacks)
   }, Tracker)
 end
 
+-- A cast at the very end of the window is ambiguous. The client sees the window's end up to
+-- ~0.1 s either side of the 18 s mark (across 256 windows in the combat logs, the aura's lifetime
+-- as the client saw it ran 17.90-18.13 s), so the cast count can't tell "one more stack" from "a
+-- fresh stack 1" there (2026-11-29 21:56:30: a cast at 17.948 s started a fresh aura and the bar
+-- ran a stack behind for the whole next window). The aura is hidden in combat, but the shape of
+-- the player's UNIT_AURA in the cast's frame is not: a stack added shows as an updated aura, a
+-- fresh aura as an added one with nothing updated (/abb debug log 2026-11-29, 7 of 7 casts).
+Tracker.EDGE = 0.25      -- seconds either side of the window's end in which a cast is ambiguous
+Tracker.SAME_FRAME = 0.1 -- how long after a cast its aura event may arrive
+
 function Tracker:Clear()
   self.stacks = 0
   self.expires = nil
+  self.endedAt = nil
+  self.edge = nil
 end
 
 -- Drops the stacks once the window has run out. Returns true when that changed anything.
 function Tracker:Expire(now)
   if self.expires and now >= self.expires then
+    local ended = self.expires
     self:Clear()
+    self.endedAt = ended
     return true
   end
   return false
@@ -51,11 +67,46 @@ end
 function Tracker:OnCast(now)
   self.lastCast = now
   self:Expire(now)
+  self.edge = nil
+  if self.stacks > 0 and self.expires - now <= Tracker.EDGE then
+    self.edge = { at = now, countedFresh = false }
+  elseif self.stacks == 0 and self.endedAt and now - self.endedAt <= Tracker.EDGE then
+    self.edge = { at = now, countedFresh = true }
+  end
   if self.stacks == 0 then
     self.stacks = 1
     self.expires = now + self.duration
   elseif self.stacks < self.maxStacks then
     self.stacks = self.stacks + 1
+  end
+  -- The aura event can come first in the frame (GetTime is the same throughout a frame).
+  local shape = self.lastShape
+  if self.edge and shape and shape.at == now then self:resolveEdge(shape.updated, shape.added) end
+end
+
+-- Settles an ambiguous cast. Returns what it decided, for the debug log.
+function Tracker:resolveEdge(updated, added)
+  local e = self.edge
+  self.edge = nil
+  if e.countedFresh and updated then
+    -- It stacked onto the window that is ending: the stacks fall off with it.
+    self:Clear()
+    return "stacked on an ending window: cleared"
+  elseif not e.countedFresh and added and not updated then
+    self.stacks = 1
+    self.expires = e.at + self.duration
+    return "fresh aura: 1 stack, new window"
+  end
+  return "model kept"
+end
+
+-- In combat: which parts of a player UNIT_AURA payload were present. updated: some aura was
+-- updated in place; added: some aura was added. Only settles a cast at the window's end.
+function Tracker:OnAuraShape(now, updated, added)
+  self.lastShape = { at = now, updated = updated, added = added }
+  local e = self.edge
+  if e and now >= e.at and now - e.at <= Tracker.SAME_FRAME then
+    return self:resolveEdge(updated, added)
   end
 end
 
@@ -87,13 +138,16 @@ end
 -- two after the cast event.
 Tracker.CAST_GRACE = 0.5
 
+-- Returns true when it took in a readable aura.
 function Tracker:Reconcile(now, aura, inCombat, isSecret)
   if isSecret(aura) then return end
   if aura ~= nil then
     local apps, exp = aura.applications, aura.expirationTime
     if isSecret(apps) or isSecret(exp) then return end
     self.auraReadable = true
+    self.edge = nil
     self:OnAura(now, true, apps, exp)
+    return true
   elseif self.auraReadable and not inCombat
       and not (self.lastCast and now - self.lastCast < Tracker.CAST_GRACE) then
     self:Clear()

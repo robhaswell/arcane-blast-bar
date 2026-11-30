@@ -63,10 +63,7 @@ local function setupGame(env)
       T.eq(id, 400573, "aura id")
       return env.aura
     end,
-    GetAuraDataByAuraInstanceID = function(unit, id)
-      T.eq(unit, "player", "by-ID unit")
-      return env.byID and env.byID[id]
-    end,
+    GetAuraDataByAuraInstanceID = function() error("Auras cannot be accessed when secret while tainted") end,
   }
   _G.C_Spell = {
     GetSpellName = function(id) return env.names[id] end,
@@ -435,7 +432,6 @@ T.test("debug log: off by default, records casts and aura payloads, never format
   env.combat = true
   -- In combat: a secret read, a payload with a hidden spell, a known removal, and a locked payload.
   env.aura = { applications = S, expirationTime = S, duration = S, auraInstanceID = S }
-  env.byID = { [77] = { spellId = 400573, applications = S } }
   env.now = 1005
   env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
   env.fire("UNIT_AURA", "player", { isFullUpdate = false, removedAuraInstanceIDs = { 77, S },
@@ -448,12 +444,11 @@ T.test("debug log: off by default, records casts and aura payloads, never format
   local function has(pat, what) T.eq(text:find(pat) ~= nil, true, what .. " in:\n" .. text) end
   has("== session", "session header")
   has("CAST 400574 combat=0 | before 1, model 2", "out-of-combat cast")
-  has("next frame read id=77 n=2 exp=1018 dur=18 byID%(77%)=nil | model 2", "readable read")
-  has("aura read id=S n=S exp=S dur=S byID%(77%)=sp:400573 n:S", "lookup by instance ID")
+  has("next frame read id=77 n=2 exp=1018 dur=18 | model 2", "readable read")
   has("combat on", "combat start")
   has("CAST 400574 combat=1", "in-combat cast")
-  has("rem=%[77%*,S%]", "known instance ID marked, secret ID hidden")
-  has("add=%[{sp=S id=78 n=S exp=S dur=S} S %+1 other%]", "hidden-spell aura shown, other spells counted")
+  has("rem=%[#2:77%*,S%]", "known instance ID marked, secret ID hidden")
+  has("add=%[#3:{sp=S id=78 n=S exp=S dur=S} S %+1 other%]", "hidden-spell aura shown, other spells counted")
   has("UNIT_AURA combat=1 info=S", "locked payload")
   has("read id=S n=S exp=S dur=S", "secret read")
   T.eq(text:find("table:") == nil, true, "no secret was formatted")
@@ -477,5 +472,33 @@ T.test("debug log: out of combat, unrelated aura events are skipped and the log 
   T.eq(#ArcaneBlastBarDebug.lines, n, "an unrelated buff out of combat is not logged")
   for _ = 1, 6000 do env.ns.Debug.Event("x", env.ns.tracker, env.now) end
   T.eq(#ArcaneBlastBarDebug.lines <= 5000, true, "capped")
+  _G.print = realPrint
+end)
+
+T.test("in combat: a cast at the window's end that started a fresh aura is settled by the aura event", function()
+  -- 2026-11-29 21:56, with the aura hidden in combat (reads nil, payload fields secret).
+  local env = boot({})
+  SlashCmdList.ARCANEBLASTBAR("debug")
+  local S = env.SECRET
+  env.fire("PLAYER_REGEN_DISABLED"); env.combat = true
+  local function cast(at, shape)
+    env.now = at
+    env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 400574)
+    env.fire("UNIT_AURA", "player", shape)
+    env.runTimers()
+  end
+  cast(1012.901, { isFullUpdate = S, addedAuras = S })
+  cast(1029.513, { isFullUpdate = S, updatedAuraInstanceIDs = S })
+  cast(1030.848, { isFullUpdate = S, removedAuraInstanceIDs = S, addedAuras = S })
+  T.eq(env.ns.tracker.stacks, 1, "fresh stack 1")
+  cast(1032.435, { isFullUpdate = S, updatedAuraInstanceIDs = S })
+  env.now = 1040
+  env.ns.OnUpdate(nil, 0.05)
+  T.eq(env.ns.Bar.frame.stacksText.text, "2", "2 stacks, like the debuff")
+  T.near(env.ns.Bar.frame.bar.value, 1030.848 + 18 - 1040, "time left from the fresh aura")
+  local text = table.concat(ArcaneBlastBarDebug.lines, "\n")
+  T.eq(text:find("edge:counted stack") ~= nil, true, "ambiguous cast logged")
+  T.eq(text:find("EDGE fresh aura") ~= nil, true, "verdict logged")
+  T.eq(text:find("rem=%[S%] add") == nil and text:find("add=%[S%]") ~= nil, true, "secret lists logged as S")
   _G.print = realPrint
 end)

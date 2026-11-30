@@ -133,11 +133,30 @@ function ns.Refresh()
 end
 
 -- tag: when set and the debug log is on, the read is logged under that name.
+-- Returns true when the aura was readable (and so the truth).
 local function readAura(tag)
   if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return end
   local aura = C_UnitAuras.GetPlayerAuraBySpellID(Tracker.AURA_ID)
-  tracker:Reconcile(now(), aura, inCombat, isSecret)
+  local took = tracker:Reconcile(now(), aura, inCombat, isSecret)
   if tag and Debug.enabled then Debug.AuraRead(tag, aura, tracker, now()) end
+  return took
+end
+
+-- Whether a UNIT_AURA payload field is there. In combat the fields are secret, but a secret is
+-- never nil, so presence is all we learn (and all we need). Secrets are never compared.
+local function present(v)
+  if isSecret(v) then return true end
+  if v == nil then return false end
+  if type(v) == "table" and (not canaccesstable or canaccesstable(v)) then return #v > 0 end
+  return true
+end
+
+-- updated, added: whether the payload updated some aura in place, added some aura. nil when the
+-- payload itself can't be read.
+local function auraShape(info)
+  if info == nil or isSecret(info) or type(info) ~= "table" then return nil end
+  if canaccesstable and not canaccesstable(info) then return nil end
+  return present(info.updatedAuraInstanceIDs), present(info.addedAuras)
 end
 
 local function reconcileSoon()
@@ -184,7 +203,14 @@ end
 
 function handlers.UNIT_AURA(unit, info)
   if unit ~= "player" then return end
-  readAura(Debug.enabled and Debug.AuraEvent(info, inCombat, now()) and "aura" or nil)
+  local logged = Debug.enabled and Debug.AuraEvent(info, inCombat, now())
+  if not readAura(logged and "aura" or nil) then
+    local updated, added = auraShape(info)
+    if updated ~= nil then
+      local verdict = tracker:OnAuraShape(now(), updated, added)
+      if verdict and Debug.enabled then Debug.Event("EDGE " .. verdict, tracker, now()) end
+    end
+  end
   render(true)
 end
 
